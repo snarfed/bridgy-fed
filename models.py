@@ -2623,7 +2623,7 @@ class Object(AddRemoveMixin, StringIdModel):
 
 class Follower(ndb.Model):
     """A follower of a Bridgy Fed user."""
-    STATUSES = ('active', 'inactive', 'dormant')
+    STATUSES = ('active', 'inactive', 'dormant', 'server-down')
     REASONS = ('requested', 'bounce')
 
     from_ = ndb.KeyProperty(name='from', required=True)
