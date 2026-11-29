@@ -321,12 +321,53 @@ class Nostr(User, Protocol):
 
     @classmethod
     def target_for(cls, obj, shared=False):
-        """Returns the first NIP-65 relay for the given object's author."""
+        """Returns the first NIP-65 read relay, ie inbox, for an object's author.
+
+        This is where we deliver events that tag or reply to that author, eg follows,
+        replies, mentions, and quotes. Per NIP-65, events go to the read relays of
+        each tagged user, not their write relays. Write relays are their outbox,
+        where they publish their own events, and some of those only accept events
+        from their owner, via NIP-42 AUTH.
+
+        https://nips.nostr.com/65
+        https://github.com/snarfed/bridgy-fed/issues/2257
+
+        TODO: NIP-65 says to deliver to *all* of their read relays, not just the
+        first.
+        """
+        return cls._relay_for(obj, 'read')
+
+    @classmethod
+    def _relay_for(cls, obj, marker):
+        """Returns the first NIP-65 relay with a given marker for an object's author.
+
+        NIP-65 kind 10002 relay lists have an ``r`` tag for each relay, with an
+        optional third element, the marker, either ``read`` or ``write``:
+
+        * ``read`` relays are the author's inbox, where others send events that
+          tag them. :meth:`target_for` uses these.
+        * ``write`` relays are their outbox, where they publish their own events,
+          so that's also where to fetch their events, and what to use as relay
+          hints in tags that refer to them.
+        * Relays with no marker are both.
+
+        https://nips.nostr.com/65
+
+        Args:
+          obj (models.Object)
+          marker (str): ``read`` or ``write``
+
+        Returns:
+          str: relay URI, or None if we don't know the author or their relays
+        """
+        assert marker in ('read', 'write'), marker
+
         if not obj:
             return None
 
         if not ((id := as1.get_owner(obj.as1)) and id.startswith('nostr:')):
-            logger.info(f"{obj.key} has no Nostr owner")
+            # common, eg when fetching an object we don't have yet
+            logger.debug(f"{obj.key} has no Nostr owner")
             return None
 
         if not (user := Nostr.get_or_create(id, allow_opt_out=True)):
@@ -338,10 +379,10 @@ class Nostr(User, Protocol):
             return None
 
         for tag in relays.nostr.get('tags', []):
-            if tag[0] == 'r' and (len(tag) == 2 or tag[2] == 'write'):
+            if tag[0] == 'r' and (len(tag) == 2 or tag[2] == marker):
                 return normalize_relay_uri(tag[1])
 
-        logger.info(f'{id} has no NIP-65 write relays in {user.relays}')
+        logger.info(f'{id} has no NIP-65 {marker} relays in {user.relays}')
 
     @classmethod
     def check_supported(cls, obj, direction):
@@ -386,7 +427,9 @@ class Nostr(User, Protocol):
         https://nips.nostr.com/5
         """
         client = granary.nostr.Nostr()
-        relay = normalize_relay_uri(self.target_for(self.obj) or self.DEFAULT_TARGET)
+        # their outbox, where they publish their own events
+        relay = normalize_relay_uri(self._relay_for(self.obj, 'write')
+                                    or self.DEFAULT_TARGET)
         logger.debug(f'connecting to {relay}')
         with util.websocket_connect(relay, open_timeout=util.HTTP_TIMEOUT,
                      close_timeout=util.HTTP_TIMEOUT) as websocket:
@@ -447,7 +490,9 @@ class Nostr(User, Protocol):
 
         id = obj.key.id().removeprefix('nostr:')
         client = granary.nostr.Nostr()
-        relay = normalize_relay_uri(cls.target_for(obj) or cls.DEFAULT_TARGET)
+        # the author's outbox, where they publish their own events
+        relay = normalize_relay_uri(cls._relay_for(obj, 'write')
+                                    or cls.DEFAULT_TARGET)
         assert relay
         logger.debug(f'connecting to {relay}')
         with util.websocket_connect(relay, open_timeout=util.HTTP_TIMEOUT,
@@ -494,7 +539,9 @@ class Nostr(User, Protocol):
                 # TODO: for follows, id is a pubkey, so this queries relays for it
                 # as an event id, which always fails. use the user's relays instead
                 base_obj = Nostr.load(id)
-                remote_relay = to_cls.target_for(base_obj) or ''
+                # relay hint, where events from this author can be found, ie
+                # their outbox. https://nips.nostr.com/1#tags
+                remote_relay = to_cls._relay_for(base_obj, 'write') or ''
 
         # NIP-48 proxy tag with original protocol's id
         proxy_tag = None

@@ -435,7 +435,10 @@ class NostrTest(TestCase):
         relays_obj = Object(id=ID_URI, nostr={
             'kind': KIND_RELAYS,
             'pubkey': PUBKEY,
-            'tags': [['r', 'reelaay']],
+            'tags': [
+                ['r', 'wss://in.box', 'read'],
+                ['r', 'reelaay', 'write'],
+            ],
         }, source_protocol='nostr')
         user = Nostr(id=PUBKEY_URI, relays=relays_obj.put())
         user.put()
@@ -496,7 +499,7 @@ class NostrTest(TestCase):
         self.assert_equals({
             'kind': KIND_CONTACTS,
             'pubkey': PUBKEY,
-            'content': 'not important',
+            'content': '',
             'tags': [
                 ['p', PUBKEY, '', ''],
                 ['p', PUBKEY_2, '', 'bob'],
@@ -999,19 +1002,24 @@ class NostrTest(TestCase):
         relays.put()
         user = self.make_user(PUBKEY_URI, cls=Nostr, relays=relays.key)
 
-        self.assertEqual('wss://b/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
+        self.assertEqual('wss://a/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
 
         actor = {'objectType': 'person', 'id': user.key.id()}
-        self.assertEqual('wss://b/', Nostr.target_for(Object(our_as1=actor)))
+        self.assertEqual('wss://a/', Nostr.target_for(Object(our_as1=actor)))
 
+        # unmarked relays are both read and write
         relays.nostr['tags'] = [
-            ['r', 'wss://a', 'read'],
             ['r', 'wss://c', 'write'],
             ['r', 'wss://b'],
         ]
         relays.put()
-        self.assertEqual('wss://c/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
-        self.assertEqual('wss://c/', Nostr.target_for(Object(our_as1=actor)))
+        self.assertEqual('wss://b/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
+        self.assertEqual('wss://b/', Nostr.target_for(Object(our_as1=actor)))
+
+        # write relays are outboxes, not delivery targets
+        relays.nostr['tags'] = [['r', 'wss://c', 'write']]
+        relays.put()
+        self.assertIsNone(Nostr.target_for(Object(nostr=NOTE_NOSTR)))
 
     def test_target_for_no_relays_object(self):
         self.make_user(PUBKEY_URI, cls=Nostr)
@@ -1037,7 +1045,7 @@ class NostrTest(TestCase):
 
         self.assertEqual('wss://re.lay/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
 
-        relays.nostr['tags'] = [['r', 'ws://re.lay2:80', 'write']]
+        relays.nostr['tags'] = [['r', 'ws://re.lay2:80', 'read']]
         relays.put()
         self.assertEqual('ws://re.lay2/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
 
@@ -1079,9 +1087,29 @@ class NostrTest(TestCase):
 
         self.assertEqual(profile, user.obj_key.get().nostr)
         self.assertEqual(relays, user.relays.get().nostr)
-        self.assertEqual('wss://b/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
+        self.assertEqual('wss://a/', Nostr.target_for(Object(nostr=NOTE_NOSTR)))
         self.assertEqual('alice@foo.com', user.valid_nip05)
         self.assertEqual('foo.com', user.handle_pay_level_domain)
+
+    @patch('secrets.token_urlsafe', return_value='towkin')
+    def test_reload_profile_uses_write_relay(self, _):
+        relays = Object(id=ID_URI, nostr={
+            'kind': KIND_RELAYS,
+            'pubkey': PUBKEY,
+            'tags': [
+                ['r', 'wss://in.box', 'read'],
+                ['r', 'wss://out.box', 'write'],
+            ],
+        }).put()
+        profile = Object(id='nostr:profile', our_as1={
+            'objectType': 'person',
+            'id': PUBKEY_URI,
+        }).put()
+        user = self.make_user(PUBKEY_URI, cls=Nostr, relays=relays, obj_key=profile)
+
+        FakeConnection.to_receive = [['EOSE', 'towkin']]
+        user.reload_profile()
+        self.assertEqual(['wss://out.box/'], FakeConnection.relays)
 
     @patch('secrets.token_urlsafe', return_value='towkin')
     def test_reload_profile_no_events(self, _):
