@@ -198,6 +198,19 @@ gcloud dns --project=brid-gy record-sets create --zone brid-gy x.brid.gy --type 
 ```
 
 
+IPv6
+---
+We can _receive_ requests over IPv6, via the load balancer, but we can't currently _send_ requests to IPv6 addresses. None of our three serving environments support outbound IPv6 to the public internet:
+
+* **Cloud Run** (`frontend`): Direct VPC egress supports [dual-stack subnets](https://docs.cloud.google.com/run/docs/configuring/vpc-dual-stack-subnet), but only with _internal_ IPv6: "Cloud Run services and jobs can only send IPv6 traffic through a subnet that uses internal IPv6 addresses." Internal IPv6 can't reach the internet without NAT66, and [Cloud NAT](https://docs.cloud.google.com/nat/docs/overview) only translates IPv4 to IPv4 and IPv6 to IPv4, not IPv6 to IPv6. [Google's IPv6 support matrix](https://docs.cloud.google.com/vpc/docs/ipv6-support) also lists Cloud Run as internal IPv6 only.
+* **App Engine Standard** (`bounce`): Same as Cloud Run. [Dual-stack](https://docs.cloud.google.com/appengine/docs/standard/vpc-dual-stack-subnet) is only available with [Direct VPC egress](https://docs.cloud.google.com/appengine/docs/standard/vpc-direct-vpc), which would replace our Serverless VPC Access connector, is "available only by invitation in certain regions," and has the same internal-only IPv6 limitation.
+* **App Engine Flexible** (`router`, `hub`): No IPv6 support is documented at all. The [`network` settings in `app.yaml`](https://docs.cloud.google.com/appengine/docs/flexible/reference/app-yaml#network_settings) don't include a stack type, and App Engine isn't in the [IPv6 support matrix](https://docs.cloud.google.com/vpc/docs/ipv6-support). Flex VMs are Compute Engine VMs, but App Engine creates them, so we can't configure their network interfaces as dual-stack.
+
+Also, any IPv6 subnet requires a [custom mode VPC network](https://docs.cloud.google.com/vpc/docs/subnets), and our `default` network is auto mode. [Switching to custom mode](https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks#switch-network-mode) is harmless but one-way.
+
+[Compute Engine VMs _do_ support dual-stack with external IPv6](https://docs.cloud.google.com/vpc/docs/ipv6-support), so one solution would be a small proxy VM that all of our services reach over its internal IPv4 address in our VPC, which then connects out to the internet over IPv6. Too much complexity to be worth it right now though.
+
+
 Publishing lexicons
 ---
 Here's how we [publish our lexicons](https://atproto.com/specs/lexicon#lexicon-publication-and-resolution), right now just [`gy.brid.record`](https://github.com/snarfed/bridgy-fed/blob/main/lexicons/gy/brid/record.json):
