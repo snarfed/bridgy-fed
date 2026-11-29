@@ -68,8 +68,6 @@ DOMAIN_BLOCKLIST = (
     'tiktok.com',
     'twitter.com',
     'x.com',
-    'youtu.be',
-    'youtube.com',
 )
 
 # canaries that Seirdy inserts into their blocklists
