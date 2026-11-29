@@ -12,22 +12,17 @@ VERDICTS = {'dead_dns', 'dead_ssl', 'dead_timeout', 'dead_conn', 'dead_http',
 
 with open(CSV) as f:
     domains = sorted({r['domain'] for r in csv.DictReader(f) if r['verdict'] in VERDICTS})
-
 print(f'{len(domains)} domains')
 
-total = 0
-for domain in domains:
-    keys = Follower.query(
-        Follower.from_ >= ndb.Key(ActivityPub, f'https://{domain}/'),
-        Follower.from_ < ndb.Key(ActivityPub, f'https://{domain}/\ufffd'),
-    ).fetch(keys_only=True)
-    print(f'{domain}: {len(keys)}', end='', flush=True)
-    updated = [f for f in ndb.get_multi(keys) if f and f.status == 'active']
-    for follower in updated:
-        follower.status = 'server-down'
-    print(f' {len(updated)}', flush=True)
-    # comment out for a dry run
-    ndb.put_multi(updated)
-    total += len(updated)
+futures = [Follower.query(
+    Follower.from_ >= ndb.Key(ActivityPub, f'https://{domain}/'),
+    Follower.from_ < ndb.Key(ActivityPub, f'https://{domain}/\ufffd'),
+).fetch_async(keys_only=True) for domain in domains]
+keys = [key for future in futures for key in future.result()]
 
-print(f'Marked {total} followers server-down')
+updated = [f for f in ndb.get_multi(keys) if f and f.status == 'active']
+for follower in updated:
+    follower.status = 'server-down'
+written = ndb.put_multi(updated)
+
+print(f'{len(keys)} followers, marked {len(written)} active => server-down')
