@@ -8,6 +8,7 @@ import itertools
 import logging
 import os
 import re
+from types import SimpleNamespace
 from urllib.parse import quote_plus, urljoin, urlparse
 from unittest.mock import MagicMock
 
@@ -15,6 +16,13 @@ from flask import abort, g, redirect, request
 from google.cloud import ndb
 from google.cloud.ndb.query import FilterNode, OR, Query
 from granary import as1, as2
+from http_message_signatures import (
+    algorithms,
+    HTTPMessageVerifier,
+    InvalidSignature,
+    MappingKeyResolver,
+)
+import http_sf
 from httpsig import HeaderVerifier
 from httpsig.requests_auth import HTTPSignatureAuth
 from httpsig.utils import parse_signature_header
@@ -78,6 +86,12 @@ CONNEG_HEADERS_AS2_HTML = {
 # https://www.w3.org/wiki/SocialCG/ActivityPub/Authentication_Authorization#Signing_requests_using_HTTP_Signatures
 # https://docs.joinmastodon.org/spec/security/#http
 HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
+
+# for verifying RFC 9421 HTTP Message Signatures
+# (for comparison, Mastodon uses 1h/12h,
+# https://docs.joinmastodon.org/spec/security/#http-message-signatures )
+RFC9421_MAX_CLOCK_SKEW = timedelta(hours=1)
+RFC9421_MAX_AGE = timedelta(days=1)
 
 SECURITY_CONTEXT = 'https://w3id.org/security/v1'
 
@@ -951,15 +965,12 @@ class ActivityPub(User, Protocol):
             raise NeedsAlias(msg)
 
     @classmethod
-    def authed_user_for_request(cls, log_level=logging.DEBUG):
+    def authed_user_for_request(cls):
         """Returns the AP actor id of the user who signed the current request.
 
         Verifies the current request's HTTP Signature. Logs details of the result.
 
         https://swicg.github.io/activitypub-http-signature/
-
-        Args:
-          log_level (int)
 
         Returns:
           str or None: signing AP actor id, or None if the request isn't signed
@@ -967,94 +978,25 @@ class ActivityPub(User, Protocol):
         Raises:
           RuntimeError: if the signature is invalid or can't be verified
         """
-        headers = dict(request.headers)  # copy so we can modify below
-        sig = headers.get('Signature')
-        if not sig:
+        if not request.headers.get('Signature'):
             if appengine_info.DEBUG:
                 logger.info('No HTTP Signature, allowing due to DEBUG=true')
                 return '-'
             return None
 
-        # parse_signature_header lower-cases all keys
-        sig_fields = parse_signature_header(sig)
-        key_id = fragmentless(sig_fields.get('keyid'))
-        if not key_id:
-            raise RuntimeError('sig missing keyId')
-
-        logger.log(log_level, f'Verifying HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
-
-        # TODO: right now, assume hs2019 is rsa-sha256. the real answer is...
-        # ...complicated and unclear. 🤷
-        # https://github.com/snarfed/bridgy-fed/issues/430#issuecomment-1510462267
-        # https://arewehs2019yet.vpzom.click/
-        # https://socialhub.activitypub.rocks/t/state-of-http-signatures/754/23
-        # https://socialhub.activitypub.rocks/t/http-signatures-libraray/2087/2
-        # https://github.com/mastodon/mastodon/pull/14556
-        if sig_fields.get('algorithm') == 'hs2019':
-            headers['Signature'] = headers['Signature'].replace(
-                'algorithm="hs2019"', 'algorithm=rsa-sha256')
-
-        required_headers = []
-        if request.method == 'POST':
-            required_headers = ['Digest']
-            digest = headers.get('Digest')
-            if not digest:
-                raise RuntimeError('Missing Digest')
-
-            expected = b64encode(sha256(request.data).digest()).decode()
-            if digest.removeprefix('SHA-256=').removeprefix('sha-256=') != expected:
-                raise RuntimeError('Invalid Digest')
+        # https://swicg.github.io/activitypub-http-signature/#how-to-upgrade-supported-versions
+        rfc9421_err = None
+        if request.headers.get('Signature-Input'):
+            try:
+                return verify_rfc9421_sig()
+            except RuntimeError as e:
+                logger.debug(f"HTTP Signature didn't verify as RFC 9421, falling back to cavage: {e}")
+                rfc9421_err = e
 
         try:
-            key_actor = cls._load_key(key_id)
-        except BadGateway:
-            if (request.method == 'POST' and request.is_json
-                    and request.json and request.json.get('type') == 'Delete'
-                    and (obj_id := as1.get_object(request.json).get('id'))
-                    and key_id == fragmentless(obj_id)):
-                logger.log(log_level, 'Object/actor being deleted is also keyId')
-                key_actor = Object.get_or_create(
-                    id=key_id, authed_as=key_id, source_protocol='activitypub',
-                    deleted=True)
-            else:
-                raise
-
-        if key_actor and key_actor.deleted:
-            abort(202, f'Ignoring, signer {key_id} is already deleted')
-        elif not key_actor or not key_actor.as1:
-            raise RuntimeError(f"Couldn't load {key_id} to verify signature")
-
-        # don't ActivityPub.convert since we don't want to postprocess_as2
-        key = as2.from_as1(key_actor.as1).get('publicKey', {}).get('publicKeyPem')
-        if not key:
-            raise RuntimeError(f'No public key for {key_id}')
-
-        # can't use request.full_path because it includes a trailing ? even if
-        # it wasn't in the request. https://github.com/pallets/flask/issues/2867
-        path_query = request.url.removeprefix(request.host_url.rstrip('/'))
-
-        # the load balancer may have collapsed :// down to :/ after the client
-        # signed, so try the expanded path too. clients that collapsed it
-        # themselves before signing still verify against the path as received.
-        paths = [path_query]
-        if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', path_query)) != path_query:
-            paths.append(expanded)
-
-        for path in paths:
-            logger.log(log_level, f'Verifying signature for {path} with key {sig_fields["keyid"]}')
-            try:
-                verified = HeaderVerifier(headers, key,
-                                          required_headers=required_headers,
-                                          method=request.method, path=path,
-                                          sign_header='signature').verify()
-            except BaseException as e:
-                raise RuntimeError(f'sig verification failed: {e}')
-
-            if verified:
-                logger.log(log_level, 'sig ok')
-                return key_actor.key.id()
-
-        raise RuntimeError('sig failed')
+            return verify_cavage_sig()
+        except RuntimeError as e:
+            raise rfc9421_err or e  # http_message_signatures's exceptions are better
 
     @classmethod
     def _load_key(cls, key_id, follow_owner=True):
@@ -1092,6 +1034,186 @@ class ActivityPub(User, Protocol):
                     return cls._load_key(owner, follow_owner=False)
 
         return actor
+
+
+def verify_rfc9421_sig():
+    """Verifies the current request's RFC 9421 HTTP Message Signature.
+
+    https://www.rfc-editor.org/rfc/rfc9421.html
+
+    Returns:
+      str: signing AP actor id
+
+    Raises:
+      RuntimeError: if the signature is invalid or can't be verified
+    """
+    try:
+        sig_inputs = http_sf.parse(request.headers['Signature-Input'].encode(),
+                                   tltype='dictionary')
+    except ValueError as e:
+        raise RuntimeError(f'RFC 9421 sig failed: invalid Signature-Input: {e}')
+
+    if len(sig_inputs) != 1:
+        raise RuntimeError(f'RFC 9421 sig failed: expected one signature, got {len(sig_inputs)}')
+
+    [(_, params)] = sig_inputs.values()
+    if not (key_id := params.get('keyid')):
+        raise RuntimeError('RFC 9421 sig missing keyid')
+
+    logger.debug(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
+    actor_id, key = load_public_key(key_id)
+
+    verifier = HTTPMessageVerifier(
+        signature_algorithm=algorithms.RSA_V1_5_SHA256,
+        key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
+                                        private_keys={}))
+    verifier.max_clock_skew = RFC9421_MAX_CLOCK_SKEW
+
+    kwargs = {}
+    if request.method == 'POST':
+        kwargs = {
+            'require_components': ['content-digest'],
+            'body': request.get_data(),
+        }
+
+    # the load balancer may have collapsed :// down to :/ after the client
+    # signed, so try the expanded URL too
+    urls = [request.url]
+    if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', request.url)) != request.url:
+        urls.append(expanded)
+
+    for url in urls:
+        logger.debug(f'Verifying RFC 9421 signature for {url} with key {key_id}')
+        message = SimpleNamespace(method=request.method, url=url,
+                                  headers=request.headers)
+        try:
+            verifier.verify(message, max_age=RFC9421_MAX_AGE, **kwargs)
+        except InvalidSignature as e:
+            err = e
+            continue
+
+        logger.debug('sig ok')
+        return actor_id
+
+    raise RuntimeError(f'RFC 9421 sig failed: {err}')
+
+
+def verify_cavage_sig():
+    """Verifies the current request's draft-cavage-12 HTTP Signature.
+
+    https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12
+
+    Returns:
+      str: signing AP actor id
+
+    Raises:
+      RuntimeError: if the signature is invalid or can't be verified
+    """
+    headers = dict(request.headers)  # copy so we can modify below
+
+    # parse_signature_header lower-cases all keys
+    sig_fields = parse_signature_header(headers['Signature'])
+    key_id = sig_fields.get('keyid')
+    if not key_id:
+        raise RuntimeError('sig missing keyId')
+
+    logger.debug(f'Verifying HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
+
+    # TODO: right now, assume hs2019 is rsa-sha256. the real answer is...
+    # ...complicated and unclear. 🤷
+    # https://github.com/snarfed/bridgy-fed/issues/430#issuecomment-1510462267
+    # https://arewehs2019yet.vpzom.click/
+    # https://socialhub.activitypub.rocks/t/state-of-http-signatures/754/23
+    # https://socialhub.activitypub.rocks/t/http-signatures-libraray/2087/2
+    # https://github.com/mastodon/mastodon/pull/14556
+    if sig_fields.get('algorithm') == 'hs2019':
+        headers['Signature'] = headers['Signature'].replace(
+            'algorithm="hs2019"', 'algorithm=rsa-sha256')
+
+    required_headers = []
+    if request.method == 'POST':
+        required_headers = ['Digest']
+        digest = headers.get('Digest')
+        if not digest:
+            raise RuntimeError('Missing Digest')
+
+        expected = b64encode(sha256(request.data).digest()).decode()
+        if digest.removeprefix('SHA-256=').removeprefix('sha-256=') != expected:
+            raise RuntimeError('Invalid Digest')
+
+    actor_id, key = load_public_key(key_id)
+
+    # can't use request.full_path because it includes a trailing ? even if
+    # it wasn't in the request. https://github.com/pallets/flask/issues/2867
+    path_query = request.url.removeprefix(request.host_url.rstrip('/'))
+
+    # the load balancer may have collapsed :// down to :/ after the client
+    # signed, so try the expanded path too. clients that collapsed it
+    # themselves before signing still verify against the path as received.
+    paths = [path_query]
+    if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', path_query)) != path_query:
+        paths.append(expanded)
+
+    for path in paths:
+        logger.debug(f'Verifying signature for {path} with key {key_id}')
+        try:
+            verified = HeaderVerifier(headers, key,
+                                      required_headers=required_headers,
+                                      method=request.method, path=path,
+                                      sign_header='signature').verify()
+        except BaseException as e:
+            raise RuntimeError(f'sig verification failed: {e}')
+
+        if verified:
+            logger.debug('sig ok')
+            return actor_id
+
+    raise RuntimeError('sig failed')
+
+
+def load_public_key(key_id):
+    """Loads the public key and actor for an HTTP Signature's key id.
+
+    Aborts with HTTP 202 if the signer has been deleted.
+
+    https://swicg.github.io/activitypub-http-signature/#how-to-obtain-a-signature-s-public-key
+
+    Args:
+      key_id (str): ``keyId`` or ``keyid`` from an HTTP Signature
+
+    Returns:
+      (str, str) tuple: (AP actor id, public key PEM)
+
+    Raises:
+      RuntimeError: if the key can't be loaded
+    """
+    key_id = fragmentless(key_id)
+
+    try:
+        key_actor = ActivityPub._load_key(key_id)
+    except BadGateway:
+        if (request.method == 'POST' and request.is_json
+                and request.json and request.json.get('type') == 'Delete'
+                and (obj_id := as1.get_object(request.json).get('id'))
+                and key_id == fragmentless(obj_id)):
+            logger.debug('Object/actor being deleted is also keyId')
+            key_actor = Object.get_or_create(
+                id=key_id, authed_as=key_id, source_protocol='activitypub',
+                deleted=True)
+        else:
+            raise
+
+    if key_actor and key_actor.deleted:
+        abort(202, f'Ignoring, signer {key_id} is already deleted')
+    elif not key_actor or not key_actor.as1:
+        raise RuntimeError(f"Couldn't load {key_id} to verify signature")
+
+    # don't ActivityPub.convert since we don't want to postprocess_as2
+    key = as2.from_as1(key_actor.as1).get('publicKey', {}).get('publicKeyPem')
+    if not key:
+        raise RuntimeError(f'No public key for {key_id}')
+
+    return key_actor.key.id(), key
 
 
 def signed_get(url, from_user=None, headers=as2.CONNEG_HEADERS, gateway=False,

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from google.api_core.exceptions import PermissionDenied
 from google.cloud import ndb
 from granary import as1, as2, bluesky, microformats2
+from http_message_signatures import algorithms, HTTPMessageSigner, MappingKeyResolver
 from httpsig import HeaderSigner
 from webutil import appengine_info
 from webutil.flask_util import NoContent
@@ -394,6 +395,21 @@ def sign(path, body, key_id, host='localhost', method='POST'):
     return hs.sign(headers, method=method, path=path)
 
 
+def sign_rfc9421(url, body, key_id, method='POST', created=None, digest=True):
+    """Constructs RFC 9421 HTTP Message Signature, returns headers."""
+    req = requests.Request(method, url, data=body, headers={
+        'Content-Type': as2.CONTENT_TYPE,
+    }).prepare()
+    signer = HTTPMessageSigner(
+        signature_algorithm=algorithms.RSA_V1_5_SHA256,
+        key_resolver=MappingKeyResolver(public_keys={}, private_keys={
+            key_id: global_user.private_pem(),
+        }))
+    signer.sign(req, key_id=key_id, created=created, label='sig1',
+                body=body.encode() if digest else None)
+    return dict(req.headers)
+
+
 @patch.object(util.session, 'post')
 @patch.object(util.session, 'get')
 @patch.object(util.session, 'head')
@@ -519,6 +535,28 @@ class ActivityPubTest(TestCase):
         headers['signature'] += 'foo'
         headers['Accept'] = as2.CONTENT_TYPE
         got = self.client.get('/user.com', headers=headers)
+        self.assertEqual(401, got.status_code)
+
+    def test_actor_signed_rfc9421(self, *_):
+        self.make_user(ACTOR['id'], cls=ActivityPub, obj_as2=ACTOR)
+
+        headers = sign_rfc9421('http://localhost/user.com', body='',
+                               key_id=ACTOR['id'], method='GET', digest=False)
+        got = self.client.get('/user.com', headers={
+            **headers,
+            'Accept': as2.CONTENT_TYPE,
+        })
+        self.assertEqual(200, got.status_code, got.get_data(as_text=True))
+
+    def test_actor_bad_signature_rfc9421(self, *_):
+        self.make_user(ACTOR['id'], cls=ActivityPub, obj_as2=ACTOR)
+
+        headers = sign_rfc9421('http://localhost/other', body='',
+                               key_id=ACTOR['id'], method='GET', digest=False)
+        got = self.client.get('/user.com', headers={
+            **headers,
+            'Accept': as2.CONTENT_TYPE,
+        })
         self.assertEqual(401, got.status_code)
 
     def test_actor_signature_key_id_fetch_fails(self, _, mock_get, __):
@@ -2255,7 +2293,7 @@ class ActivityPubTest(TestCase):
         self.key_id_obj.as2 = {**ACTOR, 'publicKey': {}}
         self.key_id_obj.put()
         resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
-        self.assertEqual(401, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(401, resp.status_code)
 
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_stored_key_our_as1(self, *_):
@@ -2312,10 +2350,74 @@ class ActivityPubTest(TestCase):
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_missing_sig(self, mock_common_log, _, __, ___):
         resp = self.client.post('/ap/sharedInbox', json=NOTE)
-        self.assertEqual(401, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(401, resp.status_code)
         self.assertEqual({'error': 'No HTTP Signature'}, resp.json)
         mock_common_log.assert_any_call('Returning 401: No HTTP Signature',
                                         exc_info=None)
+
+    def test_inbox_verify_sig_rfc9421(self, _, mock_get, __):
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                               key_id='http://mas.to/key/id#main-key')
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
+        mock_get.assert_has_calls((
+            self.as2_req('http://mas.to/key/id'),
+        ))
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_rfc9421_content_changed(self, *_):
+        self.key_id_obj.put()
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', json_dumps(NOTE),
+                               key_id='http://mas.to/key/id')
+
+        resp = self.client.post('/ap/sharedInbox', json={**NOTE, 'content': 'z'},
+                                headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'RFC 9421 sig failed: Content-Digest does not match the message body',
+        }, resp.json)
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_rfc9421_no_content_digest(self, *_):
+        self.key_id_obj.put()
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                               key_id='http://mas.to/key/id', digest=False)
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'RFC 9421 sig failed: Required component "content-digest" was not covered by the signature',
+        }, resp.json)
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_rfc9421_too_old(self, *_):
+        self.key_id_obj.put()
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                               key_id='http://mas.to/key/id',
+                               created=datetime.now(UTC) - timedelta(hours=26))
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'RFC 9421 sig failed: Signature age exceeds maximum allowable age 1 day, 0:00:00',
+        }, resp.json)
+
+    def test_inbox_verify_sig_rfc9421_fails_falls_back_to_cavage(self, _, mock_get, __):
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers={
+            **headers,
+            'Signature-Input': 'sig1=("@method");created=1;keyid="http://mas.to/key/id"',
+        })
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
 
     def test_inbox_verify_http_signature_follow_owner(self, _, __, ___):
         self.user.obj.our_as1 = None

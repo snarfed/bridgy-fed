@@ -577,6 +577,19 @@ A ☕ reply
                                base_url='https://bsky.brid.gy/')
         self.assertEqual(200, resp.status_code)
 
+    def test_atproto_to_activitypub_collapsed_scheme_signed_rfc9421(self):
+        """The client signed the original URL with two //s in the path;
+        the load balancer collapsed it to one.
+        """
+        actor = self._store_collapsed_scheme_post()
+
+        url = 'https://bsky.brid.gy/convert/ap/at://did:plc:user/app.bsky.feed.post/123'
+        headers = test_activitypub.sign_rfc9421(url, body='', method='GET',
+                                                key_id=actor['id'], digest=False)
+
+        resp = self.client.get(url.replace('at://', 'at:/'), headers=headers)
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+
     def test_atproto_to_activitypub_collapsed_scheme_signed_collapsed(self):
         """The client collapsed the URL itself, before signing it."""
         actor = self._store_collapsed_scheme_post()

@@ -47,6 +47,8 @@ gunicorn==26.2.0
 h11==0.16.0
 html2text==2025.4.15
 html5lib==1.1
+http-message-signatures==3.0.0
+http-sf==1.5.0
 httplib2==0.32.0
 humanfriendly==10.0
 humanize==4.16.0
