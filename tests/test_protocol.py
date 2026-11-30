@@ -1969,8 +1969,21 @@ class ProtocolTest(TestCase):
                 # link attachment with no url
                 {'objectType': 'note',
                  'attachments': [{'objectType': 'link', 'displayName': 'foo'}]},
+                {'objectType': 'article'},
+                {'objectType': 'note', 'displayName': 'foo'},
         ):
             with self.subTest(obj=obj), self.assertRaises(NoContent):
+                Fake.check_supported(Object(our_as1=obj), 'receive')
+
+        # blank content but article with title
+        for obj in ({
+                'objectType': 'article',
+                'displayName': 'foo',
+        }, {
+            'objectType': 'activity', 'verb': 'post',
+            'object': {'objectType': 'article', 'displayName': 'foo'},
+        }):
+            with self.subTest(obj=obj):
                 Fake.check_supported(Object(our_as1=obj), 'receive')
 
         # blank content but link attachment

@@ -2594,7 +2594,9 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
                 # activitypub.postprocess_as2
                 # https://github.com/snarfed/bridgy-fed/issues/2658
                 and not any(util.get_url(l) for l in links)
-                # TODO: handle articles with displayName but not content
+                # eg site.standard.documents without textContent
+                and not (crud_obj.get('objectType') == 'article'
+                         and crud_obj.get('displayName', '').strip())
                 and not source.html_to_text(crud_obj.get('content')).strip()):
             error('Blank content and no image or video or audio or link', status=204)
 
