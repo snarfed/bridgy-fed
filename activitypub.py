@@ -990,7 +990,7 @@ class ActivityPub(User, Protocol):
             try:
                 return verify_rfc9421_sig()
             except RuntimeError as e:
-                logger.debug(f"HTTP Signature didn't verify as RFC 9421, falling back to cavage: {e}")
+                logger.info(f"HTTP Signature didn't verify as RFC 9421, falling back to cavage: {e}")
                 rfc9421_err = e
 
         try:
@@ -1030,7 +1030,7 @@ class ActivityPub(User, Protocol):
             if owner:
                 owner = fragmentless(owner)
                 if owner != key_id:
-                    logger.debug(f'keyId {key_id} has controller/owner {owner}, fetching that')
+                    logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
                     return cls._load_key(owner, follow_owner=False)
 
         return actor
@@ -1060,7 +1060,7 @@ def verify_rfc9421_sig():
     if not (key_id := params.get('keyid')):
         raise RuntimeError('RFC 9421 sig missing keyid')
 
-    logger.debug(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
+    logger.info(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
     actor_id, key = load_public_key(key_id)
 
     verifier = HTTPMessageVerifier(
@@ -1083,7 +1083,7 @@ def verify_rfc9421_sig():
         urls.append(expanded)
 
     for url in urls:
-        logger.debug(f'Verifying RFC 9421 signature for {url} with key {key_id}')
+        logger.info(f'Verifying signature for URL {url} with key {key_id}')
         message = SimpleNamespace(method=request.method, url=url,
                                   headers=request.headers)
         try:
@@ -1092,7 +1092,7 @@ def verify_rfc9421_sig():
             err = e
             continue
 
-        logger.debug('sig ok')
+        logger.info('sig ok')
         return actor_id
 
     raise RuntimeError(f'RFC 9421 sig failed: {err}')
@@ -1117,7 +1117,7 @@ def verify_cavage_sig():
     if not key_id:
         raise RuntimeError('sig missing keyId')
 
-    logger.debug(f'Verifying HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
+    logger.info(f'Verifying cavage-12 HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
 
     # TODO: right now, assume hs2019 is rsa-sha256. the real answer is...
     # ...complicated and unclear. 🤷
@@ -1155,7 +1155,7 @@ def verify_cavage_sig():
         paths.append(expanded)
 
     for path in paths:
-        logger.debug(f'Verifying signature for {path} with key {key_id}')
+        logger.info(f'Verifying signature for {path} with key {key_id}')
         try:
             verified = HeaderVerifier(headers, key,
                                       required_headers=required_headers,
@@ -1165,7 +1165,7 @@ def verify_cavage_sig():
             raise RuntimeError(f'sig verification failed: {e}')
 
         if verified:
-            logger.debug('sig ok')
+            logger.info('sig ok')
             return actor_id
 
     raise RuntimeError('sig failed')
@@ -1196,7 +1196,7 @@ def load_public_key(key_id):
                 and request.json and request.json.get('type') == 'Delete'
                 and (obj_id := as1.get_object(request.json).get('id'))
                 and key_id == fragmentless(obj_id)):
-            logger.debug('Object/actor being deleted is also keyId')
+            logger.info('Object/actor being deleted is also keyId')
             key_actor = Object.get_or_create(
                 id=key_id, authed_as=key_id, source_protocol='activitypub',
                 deleted=True)
