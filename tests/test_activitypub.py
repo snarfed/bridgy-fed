@@ -7,6 +7,8 @@ import logging
 from unittest import skip
 from unittest.mock import MagicMock, patch
 
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from google.api_core.exceptions import PermissionDenied
 from google.cloud import ndb
 from granary import as1, as2, bluesky, microformats2
@@ -395,18 +397,20 @@ def sign(path, body, key_id, host='localhost', method='POST'):
     return hs.sign(headers, method=method, path=path)
 
 
-def sign_rfc9421(url, body, key_id, method='POST', created=None, digest=True):
+def sign_rfc9421(url, body, key_id, method='POST', created=None, digest=True,
+                 algorithm=algorithms.RSA_V1_5_SHA256, include_alg=True,
+                 private_key=None):
     """Constructs RFC 9421 HTTP Message Signature, returns headers."""
     req = requests.Request(method, url, data=body, headers={
         'Content-Type': as2.CONTENT_TYPE,
     }).prepare()
     signer = HTTPMessageSigner(
-        signature_algorithm=algorithms.RSA_V1_5_SHA256,
+        signature_algorithm=algorithm,
         key_resolver=MappingKeyResolver(public_keys={}, private_keys={
-            key_id: global_user.private_pem(),
+            key_id: private_key or global_user.private_pem(),
         }))
     signer.sign(req, key_id=key_id, created=created, label='sig1',
-                body=body.encode() if digest else None)
+                body=body.encode() if digest else None, include_alg=include_alg)
     return dict(req.headers)
 
 
@@ -2366,6 +2370,36 @@ class ActivityPubTest(TestCase):
         mock_get.assert_has_calls((
             self.as2_req('http://mas.to/key/id'),
         ))
+
+    def test_inbox_verify_sig_rfc9421_rsa_pss_no_alg(self, _, mock_get, __):
+        # our test keys are too small for RSA-PSS-SHA512's 64 byte salt
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.key_id_obj.as2['publicKey']['publicKeyPem'] = key.public_key().public_bytes(
+            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                               key_id='http://mas.to/key/id#main-key',
+                               algorithm=algorithms.RSA_PSS_SHA512,
+                               include_alg=False, private_key=key)
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_rfc9421_unsupported_alg(self, *_):
+        self.key_id_obj.put()
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                               key_id='http://mas.to/key/id',
+                               algorithm=algorithms.HMAC_SHA256,
+                               private_key=self.key_id_obj.as2['publicKey']['publicKeyPem'].encode())
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'RFC 9421 sig failed: unsupported alg hmac-sha256',
+        }, resp.json)
 
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_rfc9421_content_changed(self, *_):

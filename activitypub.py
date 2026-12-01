@@ -93,6 +93,29 @@ HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
 RFC9421_MAX_CLOCK_SKEW = timedelta(hours=1)
 RFC9421_MAX_AGE = timedelta(days=1)
 
+# Allowlist of RFC 9421 algorithms we accept. When a signature doesn't specify
+# alg, we try these in order, skipping any that don't match the key type, so
+# they're ordered by adoption in the fediverse:
+# * rsa-v1_5-sha256 is the only algorithm Mastodon supports
+#   https://docs.joinmastodon.org/spec/security/#http-message-signatures
+# * rsa-pss-sha512 is used by Mastodon's FASPs, eg discovery.joinmastodon.org
+# * ed25519 is "not yet widely supported," but Mastodon 4.7 adds it
+#   https://swicg.github.io/activitypub-http-signature/#how-to-sign-a-request
+# * ecdsa-* has no known fediverse usage
+#
+# https://www.rfc-editor.org/rfc/rfc9421.html#section-3.3
+#
+# Never include hmac-sha256! It would treat the actor's public key as the
+# shared secret, so anyone could forge signatures. For the same reason, don't
+# populate this automatically from http_message_signatures's algorithms.
+RFC9421_ALGORITHMS = (
+    algorithms.RSA_V1_5_SHA256,
+    algorithms.RSA_PSS_SHA512,
+    algorithms.ED25519,
+    algorithms.ECDSA_P256_SHA256,
+    algorithms.ECDSA_P384_SHA384,
+)
+
 SECURITY_CONTEXT = 'https://w3id.org/security/v1'
 
 # https://www.w3.org/ns/activitystreams#did-core
@@ -1063,12 +1086,6 @@ def verify_rfc9421_sig():
     logger.info(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
     actor_id, key = load_public_key(key_id)
 
-    verifier = HTTPMessageVerifier(
-        signature_algorithm=algorithms.RSA_V1_5_SHA256,
-        key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
-                                        private_keys={}))
-    verifier.max_clock_skew = RFC9421_MAX_CLOCK_SKEW
-
     kwargs = {}
     if request.method == 'POST':
         kwargs = {
@@ -1082,20 +1099,35 @@ def verify_rfc9421_sig():
     if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', request.url)) != request.url:
         urls.append(expanded)
 
-    for url in urls:
-        logger.info(f'Verifying signature for URL {url} with key {key_id}')
-        message = SimpleNamespace(method=request.method, url=url,
-                                  headers=request.headers)
-        try:
-            verifier.verify(message, max_age=RFC9421_MAX_AGE, **kwargs)
-        except InvalidSignature as e:
-            err = e
+    # http_message_signatures rejects algorithms that don't match the key type
+    err = None
+    for alg in RFC9421_ALGORITHMS:
+        if params.get('alg') not in (None, alg.algorithm_id):
             continue
+        verifier = HTTPMessageVerifier(
+            signature_algorithm=alg,
+            key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
+                                            private_keys={}))
+        verifier.max_clock_skew = RFC9421_MAX_CLOCK_SKEW
 
-        logger.info('sig ok')
-        return actor_id
+        for url in urls:
+            logger.info(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
+            message = SimpleNamespace(method=request.method, url=url,
+                                      headers=request.headers)
+            try:
+                verifier.verify(message, max_age=RFC9421_MAX_AGE, **kwargs)
+            except InvalidSignature as e:
+                err = err or e
+                continue
 
-    raise RuntimeError(f'RFC 9421 sig failed: {err}')
+            logger.info('sig ok')
+            return actor_id
+
+    if not err:
+        raise RuntimeError(f"RFC 9421 sig failed: unsupported alg {params.get('alg')}")
+
+    # cryptography's InvalidSignature has no message
+    raise RuntimeError(f"RFC 9421 sig failed: {str(err) or 'signature does not match'}")
 
 
 def verify_cavage_sig():
