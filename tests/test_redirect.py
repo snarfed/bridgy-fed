@@ -98,7 +98,7 @@ class RedirectTest(testutil.TestCase):
 
     def test_redirect_incomplete_url(self):
         got = self.client.get('/r/https://')
-        self.assertEqual(404, got.status_code)
+        self.assertEqual(400, got.status_code)
 
     def test_redirect_html_no_user(self):
         got = self.client.get('/r/http://bar.com/baz')
