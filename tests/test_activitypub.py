@@ -2244,6 +2244,51 @@ class ActivityPubTest(TestCase):
         self.assert_object('https://mas.to/users/foo', as2=orig_actor_as2,
                            source_protocol='activitypub')
 
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_public_key_list(self, _, mock_get, __):
+        self.key_id_obj.as2['publicKey'] = [{
+            'id': 'http://mas.to/key/id#other',
+            'owner': 'http://mas.to/key/id',
+            'publicKeyPem': 'not a key',
+        }, {
+            **self.key_id_obj.as2['publicKey'],
+            'id': 'http://mas.to/key/id#main-key',
+        }]
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+
+        headers = sign('/ap/sharedInbox', body,
+                       key_id='http://mas.to/key/id#main-key')
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
+
+        body = json_dumps({**NOTE, 'id': 'http://mas.to/2', 'actor': 'http://mas.to/key/id'})
+        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id#x')
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'No public key for http://mas.to/key/id#x',
+        }, resp.json)
+
+    def test_inbox_verify_sig_public_key_id(self, _, mock_get, __):
+        self.key_id_obj.as2['publicKey'] = 'http://mas.to/keys/1'
+        mock_get.side_effect = [
+            self.as2_resp({
+                '@context': 'https://w3id.org/security/v1',
+                'type': 'Key',
+                'id': 'http://mas.to/keys/1',
+                'owner': 'http://mas.to/key/id',
+                'publicKeyPem': global_user.public_pem().decode(),
+            }),
+            self.as2_resp(self.key_id_obj.as2),
+            self.as2_resp(self.key_id_obj.as2),
+        ]
+
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/keys/1')
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
+
     # also see test_inbox_verify_sig_fetch_key_* in ActivityPubUtilsTest
     # those are there to avoid the class-level patches here
 

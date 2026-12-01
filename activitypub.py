@@ -1201,13 +1201,14 @@ def load_public_key(key_id):
     Raises:
       RuntimeError: if the key can't be loaded
     """
+    orig_key_id = key_id
     key_id = fragmentless(key_id)
 
     try:
         key_actor = ActivityPub.load(key_id, use_fetched_id=False)
         if key_actor and key_actor.as1:
             actor_as2 = as2.from_as1(key_actor.as1)
-            key = actor_as2.get('publicKey', {})
+            key = find_public_key(actor_as2, orig_key_id) or {}
             owner = key.get('controller') or key.get('owner')
             if not owner and key_actor.type not in as1.ACTOR_TYPES:
                 owner = actor_as2.get('controller') or actor_as2.get('owner')
@@ -1239,11 +1240,50 @@ def load_public_key(key_id):
     # don't ActivityPub.convert since we don't want to postprocess_as2.
     # TODO: also support FEP-521a Multikeys in assertionMethod, eg Ed25519 keys
     # https://codeberg.org/fediverse/fep/src/branch/main/fep/521a/fep-521a.md
-    key = as2.from_as1(key_actor.as1).get('publicKey', {}).get('publicKeyPem')
-    if not key:
-        raise RuntimeError(f'No public key for {key_id}')
+    if not ((key := find_public_key(as2.from_as1(key_actor.as1), orig_key_id))
+            and (pem := key.get('publicKeyPem'))):
+        raise RuntimeError(f'No public key for {orig_key_id}')
 
-    return key_actor.key.id(), key
+    return key_actor.key.id(), pem
+
+
+def find_public_key(actor, key_id):
+    """Finds the ``publicKey`` in an actor that matches an HTTP Signature key id.
+
+    ``publicKey`` may be an object, an id, or a list of either. If no key's id
+    matches ``key_id`` but the actor has exactly one key, returns that key. If
+    the key is only an id, loads it.
+
+    https://swicg.github.io/activitypub-http-signature/#how-to-obtain-a-signature-s-public-key
+
+    Args:
+      actor (dict): AS2 actor
+      key_id (str): ``keyId`` or ``keyid`` from an HTTP Signature
+
+    Returns:
+      dict or None: AS2 key object
+    """
+    assert key_id
+
+    if not (keys := as1.get_objects(actor, 'publicKey')):
+        return None
+
+    for key in keys:
+        if (id := key.get('id')) == key_id:
+            break
+    else:
+        if len(keys) > 1:
+            return None
+        key = keys[0]
+
+    if (not key.get('publicKeyPem') and fragmentless(id) != actor.get('id')):
+        logger.info(f'Loading public key {id}')
+        key_obj = ActivityPub.load(fragmentless(id), use_fetched_id=False)
+        if key_obj and key_obj.as1:
+            return as2.from_as1(key_obj.as1)
+        return None
+
+    return key
 
 
 def signed_get(url, from_user=None, headers=as2.CONNEG_HEADERS, gateway=False,
