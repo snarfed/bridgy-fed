@@ -1212,7 +1212,10 @@ def verify_cavage_sig():
                 if verifier.verify():
                     logger.info('sig ok')
                     return actor_id
-            except BaseException as e:
+            except Exception as e:
+                # HeaderVerifier.verify raises Exception, HttpSigException,
+                # ValueError, KeyError, SystemError
+                # https://pyauth.github.io/requests-http-signature/#requests_http_signature.HTTPSignatureAuth.verify
                 raise RuntimeError(f'sig verification failed: {e}')
 
     raise RuntimeError('sig verification failed')
