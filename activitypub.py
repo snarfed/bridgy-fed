@@ -1022,43 +1022,6 @@ class ActivityPub(User, Protocol):
         except RuntimeError as e:
             raise rfc9421_err or e  # http_message_signatures's exceptions are better
 
-    @classmethod
-    def _load_key(cls, key_id, follow_owner=True):
-        """Loads the ActivityPub actor for a given ``keyId``.
-
-        https://swicg.github.io/activitypub-http-signature/#how-to-obtain-a-signature-s-public-key
-
-        Args:
-          key_id (str): ``keyId`` from an HTTP Signature
-          follow_owner (bool): whether to follow ``owner``/``controller`` fields
-
-        Returns:
-          Object or None:
-
-        Raises:
-          requests.HTTPError:
-        """
-        assert '#' not in key_id
-
-        actor = cls.load(key_id, use_fetched_id=False)
-        if not actor:
-            return None
-
-        if follow_owner and actor.as1:
-            actor_as2 = as2.from_as1(actor.as1)
-            key = actor_as2.get('publicKey', {})
-            owner = key.get('controller') or key.get('owner')
-            if not owner and actor.type not in as1.ACTOR_TYPES:
-                owner = actor_as2.get('controller') or actor_as2.get('owner')
-
-            if owner:
-                owner = fragmentless(owner)
-                if owner != key_id:
-                    logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
-                    return cls._load_key(owner, follow_owner=False)
-
-        return actor
-
 
 def verify_rfc9421_sig():
     """Verifies the current request's RFC 9421 HTTP Message Signature.
@@ -1240,7 +1203,17 @@ def load_public_key(key_id):
     key_id = fragmentless(key_id)
 
     try:
-        key_actor = ActivityPub._load_key(key_id)
+        key_actor = ActivityPub.load(key_id, use_fetched_id=False)
+        if key_actor and key_actor.as1:
+            actor_as2 = as2.from_as1(key_actor.as1)
+            key = actor_as2.get('publicKey', {})
+            owner = key.get('controller') or key.get('owner')
+            if not owner and key_actor.type not in as1.ACTOR_TYPES:
+                owner = actor_as2.get('controller') or actor_as2.get('owner')
+
+            if owner and (owner := fragmentless(owner)) != key_id:
+                logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
+                key_actor = ActivityPub.load(owner, use_fetched_id=False)
     except BadGateway:
         if (request.method == 'POST' and request.is_json
                 and request.json and request.json.get('type') == 'Delete'
