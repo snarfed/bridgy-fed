@@ -84,14 +84,16 @@ CONNEG_HEADERS_AS2_HTML = {
 # (request-target) here is a special HTTP Signatures header that some fediverse
 # implementations require, eg Peertube.
 # https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12#section-2.3
-# https://www.w3.org/wiki/SocialCG/ActivityPub/Authentication_Authorization#Signing_requests_using_HTTP_Signatures
 # https://docs.joinmastodon.org/spec/security/#http
 HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
 
 # for verifying both RFC 9421 and draft-cavage-12 HTTP Signatures
 # (for comparison, Mastodon uses 1h/12h,
 # https://docs.joinmastodon.org/spec/security/#http-message-signatures )
-HTTP_SIG_MAX_CLOCK_SKEW = timedelta(hours=1)
+#
+# skew is slightly over an hour for servers with time zone or DST misconfigurations
+# https://swicg.github.io/activitypub-http-signature/#how-to-verify-a-signature
+HTTP_SIG_MAX_CLOCK_SKEW = timedelta(minutes=75)
 HTTP_SIG_MAX_AGE = timedelta(days=1)
 
 # Allowlist of RFC 9421 algorithms we accept. When a signature doesn't specify
