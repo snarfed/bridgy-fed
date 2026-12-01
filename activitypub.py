@@ -1143,7 +1143,8 @@ def verify_cavage_sig():
     elif date < now - HTTP_SIG_MAX_AGE - HTTP_SIG_MAX_CLOCK_SKEW:
         raise RuntimeError(f'Date is more than {HTTP_SIG_MAX_AGE} old')
 
-    required_headers = ['Date']
+    # https://swicg.github.io/activitypub-http-signature/#how-to-verify-a-signature
+    required_headers = ['Date', '(request-target)']
     if request.method == 'POST':
         required_headers.append('Digest')
         digest = headers.get('Digest')

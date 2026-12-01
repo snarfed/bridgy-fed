@@ -2372,18 +2372,21 @@ class ActivityPubTest(TestCase):
                 self.assertEqual({'error': error}, resp.json)
 
     @patch('webutil.appengine_info.DEBUG', False)
-    def test_inbox_verify_sig_date_not_signed(self, *_):
+    def test_inbox_verify_sig_required_header_not_signed(self, *_):
         self.key_id_obj.put()
         body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
-        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
-        headers['Signature'] = headers['Signature'].replace(
-            'headers="date ', 'headers="')
 
-        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
-        self.assertEqual(401, resp.status_code)
-        self.assertEqual({
-            'error': 'sig verification failed: date is a required header(s)',
-        }, resp.json)
+        for header in 'date', '(request-target)':
+            with self.subTest(header=header):
+                headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
+                headers['Signature'] = headers['Signature'].replace(f'{header} ', '')
+
+                resp = self.client.post('/ap/sharedInbox', data=body,
+                                        headers=headers)
+                self.assertEqual(401, resp.status_code)
+                self.assertEqual({
+                    'error': f'sig verification failed: {header} is a required header(s)',
+                }, resp.json)
 
     @patch('common.logger.info', side_effect=logging.info)
     @patch('webutil.appengine_info.DEBUG', False)
