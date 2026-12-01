@@ -13,14 +13,15 @@ from types import SimpleNamespace
 from urllib.parse import quote_plus, urljoin, urlparse
 from unittest.mock import MagicMock
 
+import cryptography.exceptions
 from flask import abort, g, redirect, request
 from google.cloud import ndb
 from google.cloud.ndb.query import FilterNode, OR, Query
 from granary import as1, as2
+import http_message_signatures
 from http_message_signatures import (
     algorithms,
     HTTPMessageVerifier,
-    InvalidSignature,
     MappingKeyResolver,
 )
 import http_sf
@@ -1052,7 +1053,6 @@ def verify_rfc9421_sig():
         raise RuntimeError('RFC 9421 sig missing keyid')
 
     logger.info(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
-    actor_id, key = load_public_key(key_id)
 
     # same as Mastodon
     # https://docs.joinmastodon.org/spec/security/#http-message-signatures
@@ -1067,29 +1067,44 @@ def verify_rfc9421_sig():
     if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', request.url)) != request.url:
         urls.append(expanded)
 
-    # http_message_signatures rejects algorithms that don't match the key type
-    err = None
-    for alg in RFC9421_ALGORITHMS:
-        if params.get('alg') not in (None, alg.algorithm_id):
-            continue
-        verifier = HTTPMessageVerifier(
-            signature_algorithm=alg,
-            key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
-                                            private_keys={}))
-        verifier.max_clock_skew = HTTP_SIG_MAX_CLOCK_SKEW
+    # if the sig doesn't match our stored key, the actor may have rotated it, so
+    # refetch and try again
+    # https://swicg.github.io/activitypub-http-signature/#key-rotation
+    key = err = None
+    for remote in None, True:
+        actor_id, new_key = load_public_key(key_id, remote=remote)
+        if new_key == key:
+            break
+        key = new_key
+        err = None
 
-        for url in urls:
-            logger.info(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
-            message = SimpleNamespace(method=request.method, url=url,
-                                      headers=request.headers)
-            try:
-                verifier.verify(message, max_age=HTTP_SIG_MAX_AGE, **kwargs)
-            except InvalidSignature as e:
-                err = err or e
+        # http_message_signatures rejects algorithms that don't match the key type
+        for alg in RFC9421_ALGORITHMS:
+            if params.get('alg') not in (None, alg.algorithm_id):
                 continue
 
-            logger.info('sig ok')
-            return actor_id
+            verifier = HTTPMessageVerifier(
+                signature_algorithm=alg,
+                key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
+                                                private_keys={}))
+            verifier.max_clock_skew = HTTP_SIG_MAX_CLOCK_SKEW
+
+            for url in urls:
+                logger.info(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
+                message = SimpleNamespace(method=request.method, url=url,
+                                          headers=request.headers)
+                try:
+                    verifier.verify(message, max_age=HTTP_SIG_MAX_AGE, **kwargs)
+                    logger.info('sig ok')
+                    return actor_id
+                except http_message_signatures.InvalidSignature as e:
+                    if not err:
+                        err = e
+
+        if not (err and isinstance(err.__cause__,
+                                   cryptography.exceptions.InvalidSignature)):
+            # only refetch key if signature verification itself failed
+            break
 
     if not err:
         raise RuntimeError(f"RFC 9421 sig failed: unsupported alg {params.get('alg')}")
@@ -1164,8 +1179,6 @@ def verify_cavage_sig():
         if digest.removeprefix('SHA-256=').removeprefix('sha-256=') != expected:
             raise RuntimeError('Invalid Digest')
 
-    actor_id, key = load_public_key(key_id)
-
     # can't use request.full_path because it includes a trailing ? even if
     # it wasn't in the request. https://github.com/pallets/flask/issues/2867
     path_query = request.url.removeprefix(request.host_url.rstrip('/'))
@@ -1177,24 +1190,35 @@ def verify_cavage_sig():
     if (expanded := COLLAPSED_SCHEME_RE.sub(r'\1/', path_query)) != path_query:
         paths.append(expanded)
 
-    for path in paths:
-        logger.info(f'Verifying signature for {path} with key {key_id}')
-        try:
-            verified = HeaderVerifier(headers, key,
-                                      required_headers=required_headers,
-                                      method=request.method, path=path,
-                                      sign_header='signature').verify()
-        except BaseException as e:
-            raise RuntimeError(f'sig verification failed: {e}')
+    # if the sig doesn't verify with our stored key, the actor may have rotated
+    # it, so refetch and try again
+    # https://swicg.github.io/activitypub-http-signature/#key-rotation
+    key = None
+    for remote in None, True:
+        if remote:
+            logger.info(f"sig didn't verify with stored key, refetching {key_id} in case it was rotated")
+        actor_id, new_key = load_public_key(key_id, remote=remote)
+        if new_key == key:
+            break
+        key = new_key
 
-        if verified:
-            logger.info('sig ok')
-            return actor_id
+        for path in paths:
+            logger.info(f'Verifying signature for {path} with key {key_id}')
+            try:
+                verifier = HeaderVerifier(headers, key,
+                                          required_headers=required_headers,
+                                          method=request.method, path=path,
+                                          sign_header='signature')
+                if verifier.verify():
+                    logger.info('sig ok')
+                    return actor_id
+            except BaseException as e:
+                raise RuntimeError(f'sig verification failed: {e}')
 
-    raise RuntimeError('sig failed')
+    raise RuntimeError('sig verification failed')
 
 
-def load_public_key(key_id):
+def load_public_key(key_id, remote=None):
     """Loads the public key and actor for an HTTP Signature's key id.
 
     Aborts with HTTP 202 if the signer has been deleted.
@@ -1203,6 +1227,7 @@ def load_public_key(key_id):
 
     Args:
       key_id (str): ``keyId`` or ``keyid`` from an HTTP Signature
+      remote (bool): passed through to :meth:`Protocol.load`
 
     Returns:
       (str, str) tuple: (AP actor id, public key PEM)
@@ -1214,7 +1239,7 @@ def load_public_key(key_id):
     key_id = fragmentless(key_id)
 
     try:
-        key_actor = ActivityPub.load(key_id, use_fetched_id=False)
+        key_actor = ActivityPub.load(key_id, remote=remote, use_fetched_id=False)
         if key_actor and key_actor.as1:
             actor_as2 = as2.from_as1(key_actor.as1)
             key = find_public_key(actor_as2, orig_key_id) or {}
@@ -1224,7 +1249,8 @@ def load_public_key(key_id):
 
             if owner and (owner := fragmentless(owner)) != key_id:
                 logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
-                key_actor = ActivityPub.load(owner, use_fetched_id=False)
+                key_actor = ActivityPub.load(owner, remote=remote,
+                                             use_fetched_id=False)
     except BadGateway as e:
         # only 410 means the actor is definitely deleted
         # https://swicg.github.io/activitypub-http-signature/#handling-deletes-of-actors
@@ -1249,14 +1275,15 @@ def load_public_key(key_id):
     # don't ActivityPub.convert since we don't want to postprocess_as2.
     # TODO: also support FEP-521a Multikeys in assertionMethod, eg Ed25519 keys
     # https://codeberg.org/fediverse/fep/src/branch/main/fep/521a/fep-521a.md
-    if not ((key := find_public_key(as2.from_as1(key_actor.as1), orig_key_id))
+    if not ((key := find_public_key(as2.from_as1(key_actor.as1), orig_key_id,
+                                    remote=remote))
             and (pem := key.get('publicKeyPem'))):
         raise RuntimeError(f'No public key for {orig_key_id}')
 
     return key_actor.key.id(), pem
 
 
-def find_public_key(actor, key_id):
+def find_public_key(actor, key_id, remote=None):
     """Finds the ``publicKey`` in an actor that matches an HTTP Signature key id.
 
     ``publicKey`` may be an object, an id, or a list of either. If no key's id
@@ -1268,6 +1295,8 @@ def find_public_key(actor, key_id):
     Args:
       actor (dict): AS2 actor
       key_id (str): ``keyId`` or ``keyid`` from an HTTP Signature
+      remote (bool): passed through to :meth:`Protocol.load` if the key is
+        only an id
 
     Returns:
       dict or None: AS2 key object
@@ -1287,7 +1316,8 @@ def find_public_key(actor, key_id):
 
     if (not key.get('publicKeyPem') and fragmentless(id) != actor.get('id')):
         logger.info(f'Loading public key {id}')
-        key_obj = ActivityPub.load(fragmentless(id), use_fetched_id=False)
+        key_obj = ActivityPub.load(fragmentless(id), remote=remote,
+                                   use_fetched_id=False)
         if key_obj and key_obj.as1:
             return as2.from_as1(key_obj.as1)
         return None
