@@ -2214,6 +2214,19 @@ class ActivityPubTest(TestCase):
             self.as2_req('http://mas.to/key/id'),
         ))
 
+    def test_inbox_verify_sig_no_algorithm(self, _, mock_get, __):
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+
+        note = {**NOTE, 'actor': 'http://mas.to/key/id'}
+        body = json_dumps(note)
+        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
+        headers['Signature'] = headers['Signature'].replace(
+            'algorithm="rsa-sha256",', '')
+        self.assertNotIn('algorithm', headers['Signature'])
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
+
     def test_inbox_verify_sig_fetch_key_returns_partial_actor(self, _, mock_get, __):
         orig_actor_as2 = add_key({
             'id': 'https://mas.to/users/foo',

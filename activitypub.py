@@ -1124,9 +1124,16 @@ def verify_cavage_sig():
     # https://socialhub.activitypub.rocks/t/state-of-http-signatures/754/23
     # https://socialhub.activitypub.rocks/t/http-signatures-libraray/2087/2
     # https://github.com/mastodon/mastodon/pull/14556
-    if sig_fields.get('algorithm') == 'hs2019':
+    #
+    # same if algorithm is missing. cavage-12 says it's optional, and to derive
+    # it from the key.
+    # https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12#section-2.1.3
+    algorithm = sig_fields.get('algorithm')
+    if algorithm == 'hs2019':
         headers['Signature'] = headers['Signature'].replace(
             'algorithm="hs2019"', 'algorithm=rsa-sha256')
+    elif not algorithm:
+        headers['Signature'] += ',algorithm="rsa-sha256"'
 
     if not (date := headers.get('Date')):
         raise RuntimeError('Missing Date')
