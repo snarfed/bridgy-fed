@@ -2591,6 +2591,15 @@ class ActivityPubTest(TestCase):
         self.assertEqual(202, got.status_code)
         self.assertTrue(Object.get_by_id(DELETE['object']).deleted)
 
+    def test_delete_actor_fetch_fails_not_410(self, _, mock_get, ___):
+        # https://swicg.github.io/activitypub-http-signature/#handling-deletes-of-actors
+        for status in 404, 503:
+            with self.subTest(status=status):
+                mock_get.return_value = requests_response(status=status)
+                got = self.post('/ap/sharedInbox', json=DELETE)
+                self.assertEqual(502, got.status_code)
+                self.assertIsNone(Object.get_by_id(DELETE['object']))
+
     def test_delete_actor_empty_deleted_object(self, _, mock_get, ___):
         actor = self.make_user(DELETE['actor'], cls=ActivityPub)
         actor.obj.deleted=True

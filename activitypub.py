@@ -1214,8 +1214,12 @@ def load_public_key(key_id):
             if owner and (owner := fragmentless(owner)) != key_id:
                 logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
                 key_actor = ActivityPub.load(owner, use_fetched_id=False)
-    except BadGateway:
-        if (request.method == 'POST' and request.is_json
+    except BadGateway as e:
+        # only 410 means the actor is definitely deleted
+        # https://swicg.github.io/activitypub-http-signature/#handling-deletes-of-actors
+        resp = getattr(e, 'requests_response', None)
+        if (resp is not None and resp.status_code == 410
+                and request.method == 'POST' and request.is_json
                 and request.json and request.json.get('type') == 'Delete'
                 and (obj_id := as1.get_object(request.json).get('id'))
                 and key_id == fragmentless(obj_id)):
