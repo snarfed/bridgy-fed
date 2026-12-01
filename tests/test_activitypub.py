@@ -377,11 +377,12 @@ def add_key(obj):
     return obj
 
 
-def sign(path, body, key_id, host='localhost', method='POST'):
+def sign(path, body, key_id, host='localhost', method='POST',
+         date='Sun, 02 Jan 2022 03:04:05 GMT'):
     """Constructs HTTP Signature, returns headers."""
     digest = b64encode(sha256(body.encode()).digest()).decode()
     headers = {
-        'Date': 'Sun, 02 Jan 2022 03:04:05 GMT',
+        'Date': date,
         'Host': host,
         'Content-Type': as2.CONTENT_TYPE,
     }
@@ -399,7 +400,8 @@ def sign(path, body, key_id, host='localhost', method='POST'):
 
 def sign_rfc9421(url, body, key_id, method='POST', created=None, digest=True,
                  algorithm=algorithms.RSA_V1_5_SHA256, include_alg=True,
-                 private_key=None):
+                 private_key=None,
+                 components=('@method', '@authority', '@target-uri')):
     """Constructs RFC 9421 HTTP Message Signature, returns headers."""
     req = requests.Request(method, url, data=body, headers={
         'Content-Type': as2.CONTENT_TYPE,
@@ -410,7 +412,8 @@ def sign_rfc9421(url, body, key_id, method='POST', created=None, digest=True,
             key_id: private_key or global_user.private_pem(),
         }))
     signer.sign(req, key_id=key_id, created=created, label='sig1',
-                body=body.encode() if digest else None, include_alg=include_alg)
+                body=body.encode() if digest else None, include_alg=include_alg,
+                covered_component_ids=components)
     return dict(req.headers)
 
 
@@ -2345,10 +2348,42 @@ class ActivityPubTest(TestCase):
         headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
 
         resp = self.client.post('/ap/sharedInbox', data=body,
-                                headers={**headers, 'Date': 'X'})
+                                headers={**headers, 'Date': 'Sun, 02 Jan 2022 03:04:06 GMT'})
         self.assertEqual(401, resp.status_code)
         self.assertEqual({'error': 'sig failed'}, resp.json)
         mock_common_log.assert_any_call('Returning 401: sig failed', exc_info=None)
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_bad_date(self, *_):
+        self.key_id_obj.put()
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+
+        for date, error in (
+                ('Sat, 01 Jan 2022 01:04:05 GMT', 'Date is more than 1 day, 0:00:00 old'),
+                ('Sun, 02 Jan 2022 05:04:05 GMT', 'Date is in the future'),
+                ('X', 'Invalid Date X'),
+        ):
+            with self.subTest(date=date):
+                headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id',
+                               date=date)
+                resp = self.client.post('/ap/sharedInbox', data=body,
+                                        headers=headers)
+                self.assertEqual(401, resp.status_code)
+                self.assertEqual({'error': error}, resp.json)
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_date_not_signed(self, *_):
+        self.key_id_obj.put()
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
+        headers['Signature'] = headers['Signature'].replace(
+            'headers="date ', 'headers="')
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'sig verification failed: date is a required header(s)',
+        }, resp.json)
 
     @patch('common.logger.info', side_effect=logging.info)
     @patch('webutil.appengine_info.DEBUG', False)
@@ -2415,17 +2450,25 @@ class ActivityPubTest(TestCase):
         }, resp.json)
 
     @patch('webutil.appengine_info.DEBUG', False)
-    def test_inbox_verify_sig_rfc9421_no_content_digest(self, *_):
+    def test_inbox_verify_sig_rfc9421_missing_required_component(self, *_):
         self.key_id_obj.put()
         body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
-        headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
-                               key_id='http://mas.to/key/id', digest=False)
 
-        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
-        self.assertEqual(401, resp.status_code)
-        self.assertEqual({
-            'error': 'RFC 9421 sig failed: Required component "content-digest" was not covered by the signature',
-        }, resp.json)
+        for missing, components, digest in (
+                ('@method', ('@authority', '@target-uri'), True),
+                ('@target-uri', ('@method', '@authority'), True),
+                ('content-digest', ('@method', '@authority', '@target-uri'), False),
+        ):
+            with self.subTest(missing=missing):
+                headers = sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                                       key_id='http://mas.to/key/id',
+                                       components=components, digest=digest)
+                resp = self.client.post('/ap/sharedInbox', data=body,
+                                        headers=headers)
+                self.assertEqual(401, resp.status_code)
+                self.assertEqual({
+                    'error': f'RFC 9421 sig failed: Required component "{missing}" was not covered by the signature',
+                }, resp.json)
 
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_rfc9421_too_old(self, *_):

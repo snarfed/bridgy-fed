@@ -1,7 +1,8 @@
 """ActivityPub protocol implementation."""
 from base64 import b64encode, urlsafe_b64decode, urlsafe_b64encode
 import copy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, UTC
+from email.utils import parsedate_to_datetime
 from functools import partial
 from hashlib import sha256
 import itertools
@@ -87,11 +88,11 @@ CONNEG_HEADERS_AS2_HTML = {
 # https://docs.joinmastodon.org/spec/security/#http
 HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
 
-# for verifying RFC 9421 HTTP Message Signatures
+# for verifying both RFC 9421 and draft-cavage-12 HTTP Signatures
 # (for comparison, Mastodon uses 1h/12h,
 # https://docs.joinmastodon.org/spec/security/#http-message-signatures )
-RFC9421_MAX_CLOCK_SKEW = timedelta(hours=1)
-RFC9421_MAX_AGE = timedelta(days=1)
+HTTP_SIG_MAX_CLOCK_SKEW = timedelta(hours=1)
+HTTP_SIG_MAX_AGE = timedelta(days=1)
 
 # Allowlist of RFC 9421 algorithms we accept. When a signature doesn't specify
 # alg, we try these in order, skipping any that don't match the key type, so
@@ -1076,6 +1077,8 @@ def verify_rfc9421_sig():
     except ValueError as e:
         raise RuntimeError(f'RFC 9421 sig failed: invalid Signature-Input: {e}')
 
+    # RFC 9421 allows multiple signatures, eg from intermediaries, but no one in
+    # the fediverse sends more than one yet
     if len(sig_inputs) != 1:
         raise RuntimeError(f'RFC 9421 sig failed: expected one signature, got {len(sig_inputs)}')
 
@@ -1086,12 +1089,12 @@ def verify_rfc9421_sig():
     logger.info(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
     actor_id, key = load_public_key(key_id)
 
-    kwargs = {}
+    # same as Mastodon
+    # https://docs.joinmastodon.org/spec/security/#http-message-signatures
+    kwargs = {'require_components': ['@method', '@target-uri']}
     if request.method == 'POST':
-        kwargs = {
-            'require_components': ['content-digest'],
-            'body': request.get_data(),
-        }
+        kwargs['require_components'].append('content-digest')
+        kwargs['body'] = request.get_data()
 
     # the load balancer may have collapsed :// down to :/ after the client
     # signed, so try the expanded URL too
@@ -1108,14 +1111,14 @@ def verify_rfc9421_sig():
             signature_algorithm=alg,
             key_resolver=MappingKeyResolver(public_keys={key_id: key.encode()},
                                             private_keys={}))
-        verifier.max_clock_skew = RFC9421_MAX_CLOCK_SKEW
+        verifier.max_clock_skew = HTTP_SIG_MAX_CLOCK_SKEW
 
         for url in urls:
             logger.info(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
             message = SimpleNamespace(method=request.method, url=url,
                                       headers=request.headers)
             try:
-                verifier.verify(message, max_age=RFC9421_MAX_AGE, **kwargs)
+                verifier.verify(message, max_age=HTTP_SIG_MAX_AGE, **kwargs)
             except InvalidSignature as e:
                 err = err or e
                 continue
@@ -1162,9 +1165,24 @@ def verify_cavage_sig():
         headers['Signature'] = headers['Signature'].replace(
             'algorithm="hs2019"', 'algorithm=rsa-sha256')
 
-    required_headers = []
+    if not (date := headers.get('Date')):
+        raise RuntimeError('Missing Date')
+    try:
+        date = parsedate_to_datetime(date)
+    except (TypeError, ValueError):
+        raise RuntimeError(f'Invalid Date {date}')
+
+    if not date.tzinfo:
+        date = date.replace(tzinfo=UTC)
+    now = util.now()
+    if date > now + HTTP_SIG_MAX_CLOCK_SKEW:
+        raise RuntimeError('Date is in the future')
+    elif date < now - HTTP_SIG_MAX_AGE - HTTP_SIG_MAX_CLOCK_SKEW:
+        raise RuntimeError(f'Date is more than {HTTP_SIG_MAX_AGE} old')
+
+    required_headers = ['Date']
     if request.method == 'POST':
-        required_headers = ['Digest']
+        required_headers.append('Digest')
         digest = headers.get('Digest')
         if not digest:
             raise RuntimeError('Missing Digest')
@@ -1240,7 +1258,9 @@ def load_public_key(key_id):
     elif not key_actor or not key_actor.as1:
         raise RuntimeError(f"Couldn't load {key_id} to verify signature")
 
-    # don't ActivityPub.convert since we don't want to postprocess_as2
+    # don't ActivityPub.convert since we don't want to postprocess_as2.
+    # TODO: also support FEP-521a Multikeys in assertionMethod, eg Ed25519 keys
+    # https://codeberg.org/fediverse/fep/src/branch/main/fep/521a/fep-521a.md
     key = as2.from_as1(key_actor.as1).get('publicKey', {}).get('publicKeyPem')
     if not key:
         raise RuntimeError(f'No public key for {key_id}')
