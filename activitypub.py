@@ -1028,7 +1028,7 @@ class ActivityPub(User, Protocol):
             try:
                 return verify_rfc9421_sig()
             except RuntimeError as e:
-                logger.info(f"HTTP Signature didn't verify as RFC 9421, falling back to cavage: {e}")
+                logger.debug(f"HTTP Signature didn't verify as RFC 9421, falling back to cavage: {e}")
                 rfc9421_err = e
 
         try:
@@ -1063,7 +1063,7 @@ def verify_rfc9421_sig():
     if not (key_id := params.get('keyid')):
         raise RuntimeError('RFC 9421 sig missing keyid')
 
-    logger.info(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
+    logger.debug(f'Verifying RFC 9421 HTTP Signature: {request.url} {key_id} {json_dumps(dict(request.headers), indent=2)}')
 
     # same as Mastodon
     # https://docs.joinmastodon.org/spec/security/#http-message-signatures
@@ -1101,12 +1101,12 @@ def verify_rfc9421_sig():
             verifier.max_clock_skew = HTTP_SIG_MAX_CLOCK_SKEW
 
             for url in urls:
-                logger.info(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
+                logger.debug(f'Verifying signature with {alg.algorithm_id} for URL {url} with key {key_id}')
                 message = SimpleNamespace(method=request.method, url=url,
                                           headers=request.headers)
                 try:
                     verifier.verify(message, max_age=HTTP_SIG_MAX_AGE, **kwargs)
-                    logger.info('sig ok')
+                    logger.debug('sig ok')
                     return actor_id
                 except http_message_signatures.InvalidSignature as e:
                     if not err:
@@ -1143,7 +1143,7 @@ def verify_cavage_sig():
     if not key_id:
         raise RuntimeError('sig missing keyId')
 
-    logger.info(f'Verifying cavage-12 HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
+    logger.debug(f'Verifying cavage-12 HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
 
     # TODO: right now, assume hs2019 is rsa-sha256. the real answer is...
     # ...complicated and unclear. 🤷
@@ -1212,14 +1212,14 @@ def verify_cavage_sig():
         key = new_key
 
         for path in paths:
-            logger.info(f'Verifying signature for {path} with key {key_id}')
+            logger.debug(f'Verifying signature for {path} with key {key_id}')
             try:
                 verifier = HeaderVerifier(headers, key,
                                           required_headers=required_headers,
                                           method=request.method, path=path,
                                           sign_header='signature')
                 if verifier.verify():
-                    logger.info('sig ok')
+                    logger.debug('sig ok')
                     return actor_id
             except Exception as e:
                 # HeaderVerifier.verify raises Exception, HttpSigException,
@@ -1271,7 +1271,7 @@ def load_public_key(key_id, remote=None):
                 owner = actor_as2.get('controller') or actor_as2.get('owner')
 
             if owner and (owner := fragmentless(owner)) != key_id:
-                logger.info(f'keyId {key_id} has controller/owner {owner}, fetching that')
+                logger.debug(f'keyId {key_id} has controller/owner {owner}, fetching that')
                 key_actor = ActivityPub.load(owner, remote=remote,
                                              use_fetched_id=False)
     except BadGateway as e:
@@ -1338,7 +1338,7 @@ def find_public_key(actor, key_id, remote=None):
         key = keys[0]
 
     if (not key.get('publicKeyPem') and fragmentless(id) != actor.get('id')):
-        logger.info(f'Loading public key {id}')
+        logger.debug(f'Loading public key {id}')
         key_obj = ActivityPub.load(fragmentless(id), remote=remote,
                                    use_fetched_id=False)
         if key_obj and key_obj.as1:
