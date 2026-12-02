@@ -2708,19 +2708,17 @@ def as2_request_type():
     https://www.w3.org/TR/activitypub/#retrieving-objects
     https://snarfed.org/2023-03-24_49619-2
     """
-    if accept := request.headers.get('Accept'):
-        try:
-            negotiated = common._negotiator.negotiate(accept)
-        except ValueError:
-            # work around https://github.com/CottageLabs/negotiator/issues/6
-            negotiated = None
-        if negotiated:
-            accept_type = str(negotiated.content_type)
-            if accept_type == as2.CONTENT_TYPE:
-                return as2.CONTENT_TYPE
-            elif accept_type in (as2.CONTENT_TYPE_LD, as2.CONTENT_TYPE_LD_PROFILE):
-                return as2.CONTENT_TYPE_LD_PROFILE
-            logger.debug(f'Conneg resolved {accept_type} for Accept: {accept}')
+    # offer HTML first so that it wins ties, eg */*
+    match = request.accept_mimetypes.best_match((
+        'text/html',
+        as2.CONTENT_TYPE,
+        as2.CONTENT_TYPE_LD_PROFILE,
+        as2.CONTENT_TYPE_LD,
+    ))
+    if match == as2.CONTENT_TYPE:
+        return as2.CONTENT_TYPE
+    elif match in (as2.CONTENT_TYPE_LD, as2.CONTENT_TYPE_LD_PROFILE):
+        return as2.CONTENT_TYPE_LD_PROFILE
 
 
 #

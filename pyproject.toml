@@ -19,7 +19,6 @@ app = [
     'httpsig',
     'lexrpc[flask]',
     'mf2util',
-    'negotiator',
     'oauth-dropins[bluesky,indieauth]',
     'pymemcache',
     'pywebutil[google-cloud,html]',
@@ -87,7 +86,6 @@ granary =           { editable = true, path = "../granary" }
 httpsig =           { editable = true, path = "../httpsig" }
 lexrpc =            { editable = true, path = "../lexrpc" }
 mf2util =           { editable = true, path = "../mf2util" }
-negotiator =        { editable = true, path = "../negotiator" }
 oauth-dropins =     { editable = true, path = "../oauth-dropins" }
 pymemcache =        { editable = true, path = "../pymemcache" }
 pywebutil =         { editable = true, path = "../webutil" }

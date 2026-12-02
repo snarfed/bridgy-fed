@@ -6342,11 +6342,20 @@ class ActivityPubUtilsTest(TestCase):
                 (as2.CONTENT_TYPE_LD_PROFILE, as2.CONTENT_TYPE_LD_PROFILE),
                 (as2.CONTENT_TYPE_LD, as2.CONTENT_TYPE_LD_PROFILE),
                 (as2.CONTENT_TYPE, as2.CONTENT_TYPE),
-                # TODO: handle eventually; this should return non-None
-                (activitypub.CONNEG_HEADERS_AS2_HTML['Accept'], None),
+                (f'{as2.CONTENT_TYPE}, {as2.CONTENT_TYPE_LD}', as2.CONTENT_TYPE),
+                (activitypub.CONNEG_HEADERS_AS2_HTML['Accept'],
+                 as2.CONTENT_TYPE_LD_PROFILE),
+                ('text/html; q=0.5, application/activity+json; q=0.9',
+                 as2.CONTENT_TYPE),
+                ('text/html; q=0.9, application/activity+json; q=0.5', None),
+                ('application/ld+json; profile="https://example.com/other"', None),
                 ('', None),
                 ('*/*', None),
                 ('text/html', None),
+                ('text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                 None),
+                ('application/json', None),
+                ('garbage;;;q=x', None),
         ):
             with (self.subTest(accept=accept),
                   app.test_request_context('/', headers={'Accept': accept})):

@@ -20,7 +20,6 @@ from google.cloud.ndb.key import Key
 from google.protobuf.timestamp_pb2 import Timestamp
 from granary import as2
 import jwt
-from negotiator import ContentNegotiator, AcceptParameters, ContentType
 import requests
 from webutil import flask_util, models, util, webmention
 from webutil.appengine_config import error_reporting_client, tasks_client
@@ -67,12 +66,6 @@ OLD_ACCOUNT_AGE = timedelta(days=7)
 
 # populated later in this file
 NDB_CONTEXT_KWARGS = None
-
-_negotiator = ContentNegotiator(acceptable=[
-    AcceptParameters(ContentType(CONTENT_TYPE_HTML)),
-    AcceptParameters(ContentType(as2.CONTENT_TYPE)),
-    AcceptParameters(ContentType(as2.CONTENT_TYPE_LD)),
-])
 
 # User ids who opt into testing new "beta" features and changes before we roll them
 # out to everyone.
