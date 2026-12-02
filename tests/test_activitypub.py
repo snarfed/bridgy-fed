@@ -12,7 +12,12 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from google.api_core.exceptions import PermissionDenied
 from google.cloud import ndb
 from granary import as1, as2, bluesky, microformats2
-from http_message_signatures import algorithms, HTTPMessageSigner, MappingKeyResolver
+from http_message_signatures import (
+    algorithms,
+    HTTPMessageSigner,
+    HTTPMessageVerifier,
+    MappingKeyResolver,
+)
 from httpsig import HeaderSigner
 from webutil import appengine_info
 from webutil.flask_util import NoContent
@@ -4548,6 +4553,76 @@ class ActivityPubUtilsTest(TestCase):
         resp = activitypub.signed_post('https://first', from_user=self.user)
         mock_post.assert_called_once()
         self.assertEqual(302, resp.status_code)
+
+    @patch.object(util.session, 'post')
+    def test_signed_post_falls_back_to_rfc9421(self, mock_post):
+        key_id = f'{self.user.id_as(ActivityPub)}#key'
+
+        for status in 400, 401:
+            with self.subTest(status=status):
+                mock_post.reset_mock()
+                mock_post.side_effect = [
+                    requests_response(status=status),
+                    requests_response(status=202),
+                ]
+                resp = activitypub.signed_post('https://inst/inbox', data=NOTE,
+                                               from_user=self.user)
+                self.assertEqual(202, resp.status_code)
+                self.assertEqual(2, mock_post.call_count)
+
+                first = mock_post.call_args_list[0].kwargs
+                self.assertIn('Digest', first['headers'])
+
+                second = mock_post.call_args_list[1].kwargs
+                # extra, unused, harmless
+                self.assertIn('Digest', second['headers'])
+                req = requests.Request(
+                    'POST', 'https://inst/inbox', data=second['data'],
+                    headers=second['headers'], auth=second['auth']).prepare()
+                self.assertIn(';alg="rsa-v1_5-sha256"', req.headers['Signature-Input'])
+                HTTPMessageVerifier(
+                    signature_algorithm=algorithms.RSA_V1_5_SHA256,
+                    key_resolver=MappingKeyResolver(public_keys={
+                        key_id: self.user.public_pem(),
+                    }, private_keys={}),
+                ).verify(req, require_components=[
+                    '@method', '@target-uri', 'content-digest',
+                ], body=req.body)
+
+    @patch.object(util.session, 'post')
+    def test_signed_post_rfc9421_fallback_also_fails(self, mock_post):
+        mock_post.side_effect = [
+            requests_response('first', status=401),
+            requests_response('second', status=401),
+        ] * 2
+
+        resp = activitypub.signed_post('https://inst/inbox', from_user=self.user)
+        self.assertEqual('first', resp.text)
+
+        with self.assertRaises(BadGateway) as e:
+            activitypub.signed_post('https://inst/inbox', from_user=self.user,
+                                    gateway=True)
+        self.assertEqual('first', e.exception.requests_response.text)
+
+    @patch.object(util.session, 'post', return_value=requests_response(status=403))
+    def test_signed_post_doesnt_fall_back_on_403(self, mock_post):
+        resp = activitypub.signed_post('https://inst/inbox', from_user=self.user)
+        self.assertEqual(403, resp.status_code)
+        mock_post.assert_called_once()
+
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response(status=401),
+        requests_response(status=200),
+    ])
+    def test_signed_get_falls_back_to_rfc9421_not_cached(self, mock_get):
+        # signed_get caches responses within a request, including the 401
+        resp = activitypub.signed_get('https://inst/obj')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(2, mock_get.call_count)
+        self.assertIn('Signature-Input', requests.Request(
+            'GET', 'https://inst/obj',
+            headers=mock_get.call_args_list[1].kwargs['headers'],
+            auth=mock_get.call_args_list[1].kwargs['auth']).prepare().headers)
 
     @patch.object(util.session, 'get', return_value=AS2)
     def test_fetch_direct(self, mock_get):

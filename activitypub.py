@@ -14,6 +14,7 @@ from urllib.parse import quote_plus, urljoin, urlparse
 from unittest.mock import MagicMock
 
 import cryptography.exceptions
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from flask import abort, g, redirect, request
 from google.cloud import ndb
 from google.cloud.ndb.query import FilterNode, OR, Query
@@ -34,6 +35,7 @@ import oauth_dropins.threads
 import requests
 from requests import TooManyRedirects
 from requests.models import DEFAULT_REDIRECT_LIMIT
+import requests_http_signature
 from webutil import appengine_info, flask_util, util
 from webutil.flask_util import bool_param, FlashErrors, MovedPermanently
 from webutil.util import (
@@ -199,8 +201,10 @@ OUTBOX_AS1_TYPES = ('article', 'comment', 'event', 'note', 'share')
 REPLIES_AS1_TYPES = as1.POST_TYPES | {'event', 'question'}
 REPLIES_PAGE_SIZE = 50
 
-# dict mapping string keyId to HTTPSignatureAuth. global cache for signing
-# outbound HTTP requests.
+# dict mapping (cavage_auth or rfc9421_auth, string keyId) to auth. global
+# cache for signing outbound HTTP requests. big optimization because parsing
+# private key PEMs is surprisingly expensive, ~12% of *all* router CPU as of
+# 5/2026! https://github.com/snarfed/bridgy-fed/issues/2488
 http_signature_auths = {}
 
 
@@ -1383,24 +1387,61 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
         # https://github.com/saleor/requests-hardened/issues/59
         'Host': domain_from_link(url, minimize=False),
         'Content-Type': as2.CONTENT_TYPE_LD_PROFILE,
-        # required for HTTP Signature and Mastodon
+        # required for cavage HTTP Signature and Mastodon
         'Digest': f'SHA-256={b64encode(sha256(data or b"").digest()).decode()}',
     }
 
     logger.debug(f"Signing with {from_user.key.id()} 's key")
-
     key_id = f'{from_user.id_as(ActivityPub)}#key'
-    # cache HTTPSignatureAuth instances. big optimization because its parsing private
-    # key PEMs is surprisingly expensive, ~12% of *all* router CPU as of 5/2026!
-    # https://github.com/snarfed/bridgy-fed/issues/2488
-    if not (auth := http_signature_auths.get(key_id)):
-        auth = http_signature_auths[key_id] = HTTPSignatureAuth(
-            secret=from_user.private_pem(), key_id=key_id, algorithm='rsa-sha256',
-            sign_header='signature', headers=HTTP_SIG_HEADERS)
 
-    # make HTTP request
-    resp = fn(url, data=data, auth=auth, headers=headers, allow_redirects=False,
-              **kwargs)
+    # Double knock: sign with draft-cavage-12 first, then retry with RFC 9421 if
+    # the server rejects it.
+    # https://swicg.github.io/activitypub-http-signature/#how-to-upgrade-supported-versions
+    #
+    # cavage first, not RFC 9421 first like SWICG suggests, because double
+    # knocking depends on the server verifying signatures synchronously and
+    # rejecting bad ones. a server that accepts a request and then verifies its
+    # signature asynchronously would silently drop requests signed with a
+    # version it doesn't support.
+    #
+    # Also, cavage is supported nearly everywhere today, and only ~1% of the signed
+    # requests we receive use RFC 9421, as of 2026-12. Mastodon 4.7 does the same.
+    #
+    # TODO: cache which version to try first per domain in memcache, ~1d. always
+    # still knock twice, the cache only sets the order, so a stale entry only
+    # costs an extra request, never a failed one. only write to it when the
+    # second knock succeeds, so that we don't write on every request.
+    attempts = []
+    for auth_fn in cavage_auth, rfc9421_auth:
+        if not (auth := http_signature_auths.get((auth_fn, key_id))):
+            auth = http_signature_auths[(auth_fn, key_id)] = auth_fn(from_user, key_id)
+
+        try:
+            resp = fn(url, data=data, auth=auth, allow_redirects=False,
+                      headers=headers, **kwargs)
+            err = None
+        except BadGateway as e:
+            resp = e.requests_response
+            err = e
+
+        attempts.append((resp, err))
+        if resp is None or resp.status_code not in (400, 401):
+            break
+
+        # only retry on 400 or 401, not 403, which is mostly blocks. Mastodon 4.7
+        # does the same. 400s are mostly not signature failures, more eg activity
+        # validation, but they're low volume, so retrying is cheap overall.
+        logger.info(f'{url} returned {resp.status_code} for {auth_fn.__name__} sig')
+        # the request-local HTTP cache would just return the same response
+        kwargs['cache'] = False
+
+    else:
+        # both knocks failed. return the first, since it's what we'd have gotten
+        # without double knocking
+        resp, err = attempts[0]
+
+    if err:
+        raise err
 
     if fn == util.requests_get:
         assert not isinstance(resp, MagicMock), \
@@ -1425,6 +1466,47 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
         logger.debug(resp.text)
 
     return resp
+
+
+def cavage_auth(from_user, key_id):
+    """Returns an auth for signing draft-cavage-12 HTTP Signatures.
+
+    https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12
+
+    Args:
+      from_user (models.User): user to sign as
+      key_id (str)
+
+    Returns:
+      httpsig.requests_auth.HTTPSignatureAuth:
+    """
+    return HTTPSignatureAuth(
+        secret=from_user.private_pem(), key_id=key_id, algorithm='rsa-sha256',
+        sign_header='signature', headers=HTTP_SIG_HEADERS)
+
+
+def rfc9421_auth(from_user, key_id):
+    """Returns an auth for signing RFC 9421 HTTP Message Signatures.
+
+    Covers ``@method``, ``@authority``, ``@target-uri``, ``date``, and
+    ``content-digest``. The auth adds ``Content-Digest`` itself, so the
+    ``Digest`` header that :func:`signed_request` adds for cavage is extra,
+    unused, and harmless here.
+
+    https://www.rfc-editor.org/rfc/rfc9421.html
+
+    Args:
+      from_user (models.User): user to sign as
+      key_id (str)
+
+    Returns:
+      requests_http_signature.HTTPSignatureAuth:
+    """
+    # pass a parsed key, not PEM, so that it doesn't parse it on every request
+    key = load_pem_private_key(from_user.private_pem(), password=None)
+    return requests_http_signature.HTTPSignatureAuth(
+        signature_algorithm=algorithms.RSA_V1_5_SHA256, key_id=key_id,
+        key_resolver=MappingKeyResolver(private_keys={key_id: key}, public_keys={}))
 
 
 def postprocess_as2(activity, orig_obj=None, wrap=True):

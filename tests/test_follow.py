@@ -781,7 +781,7 @@ class UnfollowTest(TestCase):
 
         mock_get.side_effect = [
             requests_response(''),  # IndieAuth endpoint discovery
-        ] + [requests_response('', status=401)] * 3  # actor fetches
+        ] + [requests_response('', status=401)] * 6  # actor fetches, double knocked
         mock_post.return_value = requests_response('me=https://alice.com')
 
         resp = self.client.get(f'/unfollow/callback?code=my_code&state={self.state}',
