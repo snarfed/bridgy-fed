@@ -1165,6 +1165,10 @@ def verify_cavage_sig():
             'algorithm="hs2019"', 'algorithm=rsa-sha256')
     elif not algorithm:
         headers['Signature'] += ',algorithm="rsa-sha256"'
+    elif algorithm != 'rsa-sha256':
+        # never allow HMAC! httpsig would use the signer's public key as the
+        # shared secret, so anyone could forge signatures.
+        raise RuntimeError(f'unsupported algorithm {algorithm}')
 
     if not (date := headers.get('Date')):
         raise RuntimeError('Missing Date')

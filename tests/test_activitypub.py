@@ -2237,6 +2237,29 @@ class ActivityPubTest(TestCase):
         resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
         self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
 
+    @patch('webutil.appengine_info.DEBUG', False)
+    def test_inbox_verify_sig_rejects_hmac(self, _, mock_get, __):
+        # HMAC would use the signer's public key as the shared secret, so anyone
+        # could forge it
+        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
+        public_pem = self.key_id_obj.as2['publicKey']['publicKeyPem']
+
+        body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
+        headers = HeaderSigner(
+            'http://mas.to/key/id', public_pem, algorithm='hmac-sha256',
+            sign_header='signature',
+            headers=['Date', 'Host', '(request-target)', 'Digest'],
+        ).sign({
+            'Date': 'Sun, 02 Jan 2022 03:04:05 GMT',
+            'Host': 'localhost',
+            'Content-Type': as2.CONTENT_TYPE,
+            'Digest': f'SHA-256={b64encode(sha256(body.encode()).digest()).decode()}',
+        }, method='POST', path='/ap/sharedInbox')
+
+        resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
+        self.assertEqual(401, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual({'error': 'unsupported algorithm hmac-sha256'}, resp.json)
+
     def test_inbox_verify_sig_fetch_key_returns_partial_actor(self, _, mock_get, __):
         orig_actor_as2 = add_key({
             'id': 'https://mas.to/users/foo',
