@@ -705,7 +705,7 @@ class ActivityPub(User, Protocol):
 
         # look in HTML to find AS2 link
         assert resp
-        if common.content_type(resp) != 'text/html':
+        if util.content_type(resp) != 'text/html':
             logger.debug('no AS2 available')
             return False
 
@@ -751,7 +751,10 @@ class ActivityPub(User, Protocol):
 
         if not resp.content:
             _error('empty response')
-        elif common.content_type(resp) in as2.CONTENT_TYPES:
+        # TODO: check profile
+        # right now, we don't, so we accept non-AS2 JSON-LD, eg:
+        # Content-Type: application/ld+json; charset=UTF-8
+        elif util.content_type(resp) in as2.CONTENT_TYPES:
             try:
                 obj = resp.json()
             except requests.JSONDecodeError:
@@ -1484,7 +1487,7 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
                               headers=headers, _redirect_count=_redirect_count + 1,
                               **kwargs)
 
-    type = common.content_type(resp)
+    type = util.content_type(resp)
     if (type and type != 'text/html' and
         (type.startswith('text/') or type.endswith('+json')
          or type.endswith('/json'))):

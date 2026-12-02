@@ -159,17 +159,6 @@ def pretty_link(url, text=None, user=None, **kwargs):
     return util.pretty_link(url, text=text, **kwargs)
 
 
-def content_type(resp):
-    """Returns a :class:`requests.Response`'s Content-Type, without charset suffix."""
-    type = resp.headers.get('Content-Type')
-    if type:
-        # TODO: don't remove profile
-        # right now, when we remove it, and don't use it to compare against eg
-        # as2.CONTENT_TYPE_LD, we end up accepting non-AS2 JSON-LD, eg:
-        # Content-Type: application/ld+json; charset=UTF-8
-        return type.split(';')[0]
-
-
 def create_task(queue, app_id=GCP_PROJECT_ID, delay=None, app=None, **params):
     """Adds a Cloud Tasks task.
 

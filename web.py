@@ -362,7 +362,7 @@ class Web(User, Protocol):
                         urljoin(self.web_url(), '/.well-known/host-meta'),
                         gateway=False)
                     if (resp.status_code == 200
-                            and common.content_type(resp) in HOST_META_CONTENT_TYPES
+                            and util.content_type(resp) in HOST_META_CONTENT_TYPES
                             and domain_from_link(resp.url) not in DOMAINS):
                         logger.info(f"{domain} serves Webfinger! probably a fediverse server")
                         self.redirects_error = OWNS_WEBFINGER
@@ -737,7 +737,7 @@ class Web(User, Protocol):
         """
         resp = util.requests_get(url, gateway=gateway)
 
-        type = common.content_type(resp)
+        type = util.content_type(resp)
         if type not in ('text/csv', 'text/plain'):
             logging.warning(f'{url} is {type}, expected text/csv or text/plain')
             return False
@@ -936,8 +936,8 @@ def poll_feed(user, feed_url, rel_type):
     user.feed_last_modified = resp.headers.get('Last-Modified')
 
     # parse feed
-    content_type = resp.headers.get('Content-Type') or ''
-    type = FEED_TYPES.get(content_type.split(';')[0])
+    content_type = util.content_type(resp)
+    type = FEED_TYPES.get(content_type)
     if resp.status_code == 304:
         logger.info('Feed is unchanged since last poll')
         user.put()

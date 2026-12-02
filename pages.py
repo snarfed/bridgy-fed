@@ -749,7 +749,7 @@ def migrate_to_atproto_create_account(user=None):
     except requests.HTTPError as e:
         msg = str(e)
         if (e.response is not None
-                and common.content_type(e.response) == 'application/json'):
+                and util.content_type(e.response) == 'application/json'):
             body = e.response.json()
             msg = body.get('message') or body.get('error') or msg
         flash(f'Error from {pds_domain}: {msg}')
