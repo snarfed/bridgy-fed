@@ -19,6 +19,7 @@ from http_message_signatures import (
     MappingKeyResolver,
 )
 from httpsig import HeaderSigner
+from httpsig.requests_auth import HTTPSignatureAuth
 from webutil import appengine_info
 from webutil.flask_util import NoContent
 from webutil.testutil import NOW, requests_response
@@ -29,6 +30,7 @@ from requests import TooManyRedirects
 from requests.exceptions import InvalidURL
 from requests_hardened import Config as RequestsHardenedConfig, HTTPSession
 from requests_hardened.ip_filter_adapter import IPFilterAdapter
+import requests_http_signature
 import socket
 from urllib3._collections import HTTPHeaderDict
 from urllib3.exceptions import ReadTimeoutError
@@ -4560,6 +4562,7 @@ class ActivityPubUtilsTest(TestCase):
 
         for status in 400, 401:
             with self.subTest(status=status):
+                memcache.memcache.clear()
                 mock_post.reset_mock()
                 mock_post.side_effect = [
                     requests_response(status=status),
@@ -4588,6 +4591,49 @@ class ActivityPubUtilsTest(TestCase):
                 ).verify(req, require_components=[
                     '@method', '@target-uri', 'content-digest',
                 ], body=req.body)
+
+    @patch.object(util.session, 'post', side_effect=[
+        requests_response(status=401),
+        requests_response(status=202),
+        requests_response(status=202),
+        requests_response(status=202),
+    ])
+    def test_signed_post_caches_rfc9421_first(self, mock_post):
+        activitypub.signed_post('https://inst/inbox', from_user=self.user)
+        self.assertEqual(2, mock_post.call_count)
+        self.assertEqual(b'rfc9421_auth', memcache.memcache.get('http-sig-fn-inst'))
+
+        activitypub.signed_post('https://inst/other', from_user=self.user)
+        self.assertEqual(3, mock_post.call_count)
+        self.assertIsInstance(mock_post.call_args.kwargs['auth'],
+                              requests_http_signature.HTTPSignatureAuth)
+
+        # other hosts still get cavage first
+        activitypub.signed_post('https://other/inbox', from_user=self.user)
+        self.assertEqual(4, mock_post.call_count)
+        self.assertIsInstance(mock_post.call_args.kwargs['auth'],
+                              HTTPSignatureAuth)
+
+    @patch.object(util.session, 'post', side_effect=[
+        requests_response(status=401),
+        requests_response(status=202),
+        requests_response(status=202),
+    ])
+    def test_signed_post_stale_rfc9421_first_reverts_to_cavage(self, mock_post):
+        memcache.memcache.set('http-sig-fn-inst', 'rfc9421_auth')
+
+        activitypub.signed_post('https://inst/inbox', from_user=self.user)
+        self.assertEqual(2, mock_post.call_count)
+        self.assertIsInstance(mock_post.call_args_list[0].kwargs['auth'],
+                              requests_http_signature.HTTPSignatureAuth)
+        self.assertIsInstance(mock_post.call_args_list[1].kwargs['auth'],
+                              HTTPSignatureAuth)
+        self.assertEqual(b'cavage_auth', memcache.memcache.get('http-sig-fn-inst'))
+
+        activitypub.signed_post('https://inst/inbox', from_user=self.user)
+        self.assertEqual(3, mock_post.call_count)
+        self.assertIsInstance(mock_post.call_args.kwargs['auth'],
+                              HTTPSignatureAuth)
 
     @patch.object(util.session, 'post')
     def test_signed_post_rfc9421_fallback_also_fails(self, mock_post):

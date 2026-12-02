@@ -99,6 +99,9 @@ HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
 HTTP_SIG_MAX_CLOCK_SKEW = timedelta(minutes=75)
 HTTP_SIG_MAX_AGE = timedelta(days=1)
 
+# how long to store in memcache which HTTP Signature version a host accepted
+HTTP_SIG_FN_EXPIRE = timedelta(days=1)
+
 # Allowlist of RFC 9421 algorithms we accept. When a signature doesn't specify
 # alg, we try these in order, skipping any that don't match the key type, so
 # they're ordered by adoption in the fediverse:
@@ -1350,6 +1353,21 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
 
     https://swicg.github.io/activitypub-http-signature/
 
+    Double knocks: signs with draft-cavage-12 first, then retries with RFC 9421
+    if the server rejects it with 400 or 401.
+    https://swicg.github.io/activitypub-http-signature/#how-to-upgrade-supported-versions
+
+    Tries cavage first, not RFC 9421 first like SWICG suggests, because double
+    knocking depends on the server verifying signatures synchronously and rejecting
+    bad ones. A server that accepts a request and then verifies its signature
+    asynchronously would silently drop requests signed with a version it doesn't
+    support. cavage is supported nearly everywhere today, and only ~1% of the signed
+    requests we receive use RFC 9421, as of 2026-12. Mastodon 4.7 does the same.
+
+    We remember in memcache which version each host accepted when it rejected the
+    first one, and sign with that version first for that host. We still knock
+    twice, the cache only sets the order.
+
     Args:
       fn (callable): :func:`util.requests_get` or  :func:`util.requests_post`
       url (str):
@@ -1377,6 +1395,7 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
         logger.debug(f'Sending AS2 object: {json_dumps(data, indent=2)}')
         data = json_dumps(data).encode()
 
+    host = domain_from_link(url, minimize=False)
     headers = {
         **headers,
         # required for HTTP Signature
@@ -1385,7 +1404,7 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
         # required by Mastodon
         # https://github.com/tootsuite/mastodon/pull/14556#issuecomment-674077648
         # https://github.com/saleor/requests-hardened/issues/59
-        'Host': domain_from_link(url, minimize=False),
+        'Host': host,
         'Content-Type': as2.CONTENT_TYPE_LD_PROFILE,
         # required for cavage HTTP Signature and Mastodon
         'Digest': f'SHA-256={b64encode(sha256(data or b"").digest()).decode()}',
@@ -1394,25 +1413,14 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
     logger.debug(f"Signing with {from_user.key.id()} 's key")
     key_id = f'{from_user.id_as(ActivityPub)}#key'
 
-    # Double knock: sign with draft-cavage-12 first, then retry with RFC 9421 if
-    # the server rejects it.
-    # https://swicg.github.io/activitypub-http-signature/#how-to-upgrade-supported-versions
-    #
-    # cavage first, not RFC 9421 first like SWICG suggests, because double
-    # knocking depends on the server verifying signatures synchronously and
-    # rejecting bad ones. a server that accepts a request and then verifies its
-    # signature asynchronously would silently drop requests signed with a
-    # version it doesn't support.
-    #
-    # Also, cavage is supported nearly everywhere today, and only ~1% of the signed
-    # requests we receive use RFC 9421, as of 2026-12. Mastodon 4.7 does the same.
-    #
-    # TODO: cache which version to try first per domain in memcache, ~1d. always
-    # still knock twice, the cache only sets the order, so a stale entry only
-    # costs an extra request, never a failed one. only write to it when the
-    # second knock succeeds, so that we don't write on every request.
+    # double knock, starting with the version this host last accepted, if any
+    fn_key = memcache.key(f'http-sig-fn-{host}')
+    auth_fns = (cavage_auth, rfc9421_auth)
+    if memcache.memcache.get(fn_key) == b'rfc9421_auth':
+        auth_fns = (rfc9421_auth, cavage_auth)
+
     attempts = []
-    for auth_fn in cavage_auth, rfc9421_auth:
+    for auth_fn in auth_fns:
         if not (auth := http_signature_auths.get((auth_fn, key_id))):
             auth = http_signature_auths[(auth_fn, key_id)] = auth_fn(from_user, key_id)
 
@@ -1426,6 +1434,10 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
 
         attempts.append((resp, err))
         if resp is None or resp.status_code not in (400, 401):
+            if len(attempts) > 1 and resp and resp.ok:
+                logger.info(f'{host} accepted {auth_fn.__name__} instead, using it first from now on')
+                memcache.memcache.set(fn_key, auth_fn.__name__,
+                                      expire=int(HTTP_SIG_FN_EXPIRE.total_seconds()))
             break
 
         # only retry on 400 or 401, not 403, which is mostly blocks. Mastodon 4.7
