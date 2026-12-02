@@ -564,7 +564,6 @@ class ActivityPubTest(TestCase):
 
     def test_actor_bad_signature_rfc9421(self, _, mock_get, __):
         self.make_user(ACTOR['id'], cls=ActivityPub, obj_as2=ACTOR)
-        mock_get.return_value = self.as2_resp(ACTOR)
 
         headers = sign_rfc9421('http://localhost/other', body='',
                                key_id=ACTOR['id'], method='GET', digest=False)
@@ -574,8 +573,8 @@ class ActivityPubTest(TestCase):
         })
         self.assertEqual(401, got.status_code)
 
-        # refetched key in case it was rotated
-        self.assertEqual([self.as2_req(ACTOR['id'])], mock_get.call_args_list)
+        # key was just fetched, so we don't refetch it
+        mock_get.assert_not_called()
 
     def test_actor_signature_key_id_fetch_fails(self, _, mock_get, __):
         mock_get.return_value = requests_response(status=429)
@@ -2413,7 +2412,6 @@ class ActivityPubTest(TestCase):
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_header_changed(self, mock_common_log, _, mock_get, __):
         self.key_id_obj.put()
-        mock_get.return_value = self.as2_resp(self.key_id_obj.as2)
         body = json_dumps({**NOTE, 'actor': 'http://mas.to/key/id'})
         headers = sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id')
 
@@ -2423,9 +2421,8 @@ class ActivityPubTest(TestCase):
         self.assertEqual({'error': 'sig verification failed'}, resp.json)
         mock_common_log.assert_any_call('Returning 401: sig verification failed', exc_info=None)
 
-        # refetched key in case it was rotated
-        self.assertEqual([self.as2_req('http://mas.to/key/id')],
-                         mock_get.call_args_list)
+        # key was just fetched, so we don't refetch it
+        mock_get.assert_not_called()
 
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_bad_date(self, *_):
@@ -2498,7 +2495,9 @@ class ActivityPubTest(TestCase):
         resp = self.client.post('/ap/sharedInbox', data=body, headers=headers)
         self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
 
-    def test_inbox_verify_sig_refetches_rotated_key(self, _, mock_get, __):
+    @patch('models.Object.updated._now',
+           return_value=NOW.replace(tzinfo=None) - timedelta(hours=2))
+    def test_inbox_verify_sig_refetches_rotated_key(self, _, __, mock_get, ___):
         # https://swicg.github.io/activitypub-http-signature/#key-rotation
         old_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
         old_pem = old_key.public_key().public_bytes(
@@ -2527,6 +2526,35 @@ class ActivityPubTest(TestCase):
                 self.assertEqual(204, resp.status_code, resp.get_data(as_text=True))
                 self.assertEqual(self.as2_req('http://mas.to/key/id'),
                                  mock_get.call_args_list[0])
+
+    @patch('webutil.appengine_info.DEBUG', False)
+    @patch('models.Object.updated._now',
+           return_value=NOW.replace(tzinfo=None) - timedelta(minutes=30))
+    def test_inbox_verify_sig_doesnt_refetch_recently_fetched_key(
+            self, _, __, mock_get, ___):
+        old_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+        old_pem = old_key.public_key().public_bytes(
+            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+        Object(id='http://mas.to/key/id', as2={
+            **self.key_id_obj.as2,
+            'publicKey': {
+                **self.key_id_obj.as2['publicKey'],
+                'publicKeyPem': old_pem,
+            },
+        }).put()
+
+        for i, sign_fn in enumerate((
+            lambda body: sign('/ap/sharedInbox', body, key_id='http://mas.to/key/id'),
+            lambda body: sign_rfc9421('http://localhost/ap/sharedInbox', body,
+                                      key_id='http://mas.to/key/id'),
+        )):
+            with self.subTest(i=i):
+                body = json_dumps({**NOTE, 'id': f'http://mas.to/note/{i}',
+                                   'actor': 'http://mas.to/key/id'})
+                resp = self.client.post('/ap/sharedInbox', data=body,
+                                        headers=sign_fn(body))
+                self.assertEqual(401, resp.status_code, resp.get_data(as_text=True))
+                mock_get.assert_not_called()
 
     @patch('webutil.appengine_info.DEBUG', False)
     def test_inbox_verify_sig_rfc9421_unsupported_alg(self, *_):

@@ -99,6 +99,10 @@ HTTP_SIG_HEADERS = ('Date', 'Host', 'Digest', '(request-target)')
 HTTP_SIG_MAX_CLOCK_SKEW = timedelta(minutes=75)
 HTTP_SIG_MAX_AGE = timedelta(days=1)
 
+# when a sig doesn't verify with a stored key, only refetch the key, in case it
+# was rotated, if we last fetched it longer ago than this
+HTTP_SIG_KEY_REFETCH_MIN_AGE = timedelta(hours=1)
+
 # how long to store in memcache which HTTP Signature version a host accepted
 HTTP_SIG_FN_EXPIRE = timedelta(days=1)
 
@@ -1202,8 +1206,6 @@ def verify_cavage_sig():
     # https://swicg.github.io/activitypub-http-signature/#key-rotation
     key = None
     for remote in None, True:
-        if remote:
-            logger.info(f"sig didn't verify with stored key, refetching {key_id} in case it was rotated")
         actor_id, new_key = load_public_key(key_id, remote=remote)
         if new_key == key:
             break
@@ -1237,7 +1239,9 @@ def load_public_key(key_id, remote=None):
 
     Args:
       key_id (str): ``keyId`` or ``keyid`` from an HTTP Signature
-      remote (bool): passed through to :meth:`Protocol.load`
+      remote (bool): passed through to :meth:`Protocol.load`. If True, only
+        refetches if we last fetched the key more than
+        ``HTTP_SIG_KEY_REFETCH_MIN_AGE`` ago.
 
     Returns:
       (str, str) tuple: (AP actor id, public key PEM)
@@ -1247,6 +1251,15 @@ def load_public_key(key_id, remote=None):
     """
     orig_key_id = key_id
     key_id = fragmentless(key_id)
+
+    if remote:
+        stored = ActivityPub.load(key_id, remote=False)
+        if (stored and stored.updated
+                >= util.as_utc(util.now() - HTTP_SIG_KEY_REFETCH_MIN_AGE)):
+            logger.info(f"sig didn't verify with stored key, but we fetched {key_id} at {stored.updated}, not refetching")
+            remote = None
+        else:
+            logger.info(f"sig didn't verify with stored key, refetching {key_id} in case it was rotated")
 
     try:
         key_actor = ActivityPub.load(key_id, remote=remote, use_fetched_id=False)
