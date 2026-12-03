@@ -7,6 +7,7 @@ import flask
 from google.api_core.exceptions import InvalidArgument
 from granary import as2
 import jwt
+from pymemcache.exceptions import MemcacheUnexpectedCloseError
 from webutil.appengine_config import error_reporting_client
 from webutil import models
 from webutil.testutil import NOW
@@ -90,6 +91,28 @@ class CommonTest(TestCase):
             common.create_task('receive')
 
         self.assertEqual(299, e.exception.code)
+
+    @patch('memcache.memcache.incr', side_effect=ConnectionRefusedError('nope'))
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_create_task_memcache_down(self, mock_create_task, _):
+        common.RUN_TASKS_INLINE = False
+
+        common.create_task('receive', authed_as='alice', received_at='foo')
+
+        task = mock_create_task.call_args[1]['task']
+        self.assertNotIn('schedule_time', task)
+        self.assertIn(b'received_at=foo', task['app_engine_http_request']['body'])
+
+    @patch('memcache.memcache.get', side_effect=MemcacheUnexpectedCloseError())
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_create_task_memcache_down_with_delay(self, mock_create_task, _):
+        common.RUN_TASKS_INLINE = False
+
+        common.create_task('receive', authed_as='alice', protocol='other',
+                           delay=timedelta(minutes=1))
+
+        actual = mock_create_task.call_args[1]['task']['schedule_time']
+        self.assertEqual(int((NOW + timedelta(minutes=1)).timestamp()), actual.seconds)
 
     @patch('webutil.appengine_config.tasks_client.create_task')
     def test_create_task_rate_limited(self, mock_create_task):

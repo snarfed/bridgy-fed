@@ -20,6 +20,7 @@ from google.cloud.ndb.key import Key
 from google.protobuf.timestamp_pb2 import Timestamp
 from granary import as2
 import jwt
+from pymemcache.exceptions import MemcacheError
 import requests
 from webutil import flask_util, models, util, webmention
 from webutil.appengine_config import error_reporting_client, tasks_client
@@ -202,7 +203,10 @@ def create_task(queue, app_id=GCP_PROJECT_ID, delay=None, app=None, **params):
     eta = None
     now = util.now()
     if authed_as := params.get('authed_as'):
-        eta = memcache.task_eta(queue, authed_as, protocol=params.get('protocol'))
+        try:
+            eta = memcache.task_eta(queue, authed_as, protocol=params.get('protocol'))
+        except (OSError, MemcacheError) as e:
+            logger.warning(f"Couldn't get task ETA from memcache, using now: {e!r}")
 
     if delay:
         if not eta:

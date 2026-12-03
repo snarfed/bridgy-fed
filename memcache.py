@@ -280,6 +280,11 @@ def task_eta(queue, user_id, protocol=None):
 
     Returns:
       datetime.datetime: the ETA for this task, or ``None`` if the ETA is now
+
+    Raises:
+      OSError: if memcache is unreachable, eg connection refused or timed out
+      pymemcache.exceptions.MemcacheError: if memcache returns an error or closes
+        the connection unexpectedly
     """
     from models import PROTOCOLS
 
