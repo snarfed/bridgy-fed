@@ -1540,8 +1540,11 @@ def cavage_auth(from_user, key_id):
     Returns:
       callable: :mod:`requests` auth that adds a ``Signature`` header
     """
-    # parse the key once, not on every request
-    key = load_pem_private_key(from_user.private_pem(), password=None)
+    # parse the key once, not on every request. skipping validation is safe because
+    # we generated these key ourselves.
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.load_pem_private_key
+    key = load_pem_private_key(from_user.private_pem(), password=None,
+                               unsafe_skip_rsa_key_validation=True)
 
     def auth(req):
         """
@@ -1582,8 +1585,11 @@ def rfc9421_auth(from_user, key_id):
     Returns:
       requests_http_signature.HTTPSignatureAuth:
     """
-    # pass a parsed key, not PEM, so that it doesn't parse it on every request
-    key = load_pem_private_key(from_user.private_pem(), password=None)
+    # pass a parsed key, not PEM, so that it doesn't parse it on every request.
+    # skipping validation is safe because we generated these key ourselves.
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.load_pem_private_key
+    key = load_pem_private_key(from_user.private_pem(), password=None,
+                               unsafe_skip_rsa_key_validation=True)
     return requests_http_signature.HTTPSignatureAuth(
         signature_algorithm=algorithms.RSA_V1_5_SHA256, key_id=key_id,
         key_resolver=MappingKeyResolver(private_keys={key_id: key}, public_keys={}))
