@@ -1170,8 +1170,7 @@ class WebTest(TestCase):
 
         for args, kwargs in mock_get.call_args_list[1:]:
             with self.subTest(url=args[0]):
-                rsa_key = kwargs['auth'].header_signer._rsa._key
-                self.assertEqual(self.user.private_pem(), rsa_key.exportKey())
+                self.assert_cavage_signed_by(self.user, 'GET', args[0], kwargs)
 
         mf2 = util.parse_mf2(html)['items'][0]
         author_key = ndb.Key('ActivityPub', 'https://mas.to/author')

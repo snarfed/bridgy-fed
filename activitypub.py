@@ -1,5 +1,5 @@
 """ActivityPub protocol implementation."""
-from base64 import b64encode, urlsafe_b64decode, urlsafe_b64encode
+from base64 import b64decode, b64encode, urlsafe_b64decode, urlsafe_b64encode
 import copy
 from datetime import datetime, timedelta, UTC
 from email.utils import parsedate_to_datetime
@@ -14,7 +14,13 @@ from urllib.parse import quote_plus, urljoin, urlparse
 from unittest.mock import MagicMock
 
 import cryptography.exceptions
-from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.serialization import (
+    load_pem_private_key,
+    load_pem_public_key,
+)
 from flask import abort, g, redirect, request
 from google.cloud import ndb
 from google.cloud.ndb.query import FilterNode, OR, Query
@@ -26,9 +32,6 @@ from http_message_signatures import (
     MappingKeyResolver,
 )
 import http_sf
-from httpsig import HeaderVerifier
-from httpsig.requests_auth import HTTPSignatureAuth
-from httpsig.utils import parse_signature_header
 import oauth_dropins.mastodon
 import oauth_dropins.pixelfed
 import oauth_dropins.threads
@@ -47,6 +50,7 @@ from webutil.util import (
     json_loads,
 )
 from werkzeug.exceptions import BadGateway, HTTPException
+from werkzeug.http import parse_dict_header
 
 from flask_app import app
 import common
@@ -1138,15 +1142,14 @@ def verify_cavage_sig():
     Raises:
       RuntimeError: if the signature is invalid or can't be verified
     """
-    headers = dict(request.headers)  # copy so we can modify below
-
-    # parse_signature_header lower-cases all keys
-    sig_fields = parse_signature_header(headers['Signature'])
+    headers = request.headers
+    sig_fields = {name.lower(): value for name, value
+                  in parse_dict_header(headers['Signature']).items()}
     key_id = sig_fields.get('keyid')
     if not key_id:
         raise RuntimeError('sig missing keyId')
 
-    logger.debug(f'Verifying cavage-12 HTTP Signature: {request.url} {key_id} {json_dumps(headers, indent=2)}')
+    logger.debug(f'Verifying cavage-12 HTTP Signature: {request.url} {key_id} {json_dumps(dict(headers), indent=2)}')
 
     # TODO: right now, assume hs2019 is rsa-sha256. the real answer is...
     # ...complicated and unclear. 🤷
@@ -1159,16 +1162,19 @@ def verify_cavage_sig():
     # same if algorithm is missing. cavage-12 says it's optional, and to derive
     # it from the key.
     # https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12#section-2.1.3
+    #
+    # never allow HMAC! its shared secret would be the signer's public key, so
+    # anyone could forge signatures.
     algorithm = sig_fields.get('algorithm')
-    if algorithm == 'hs2019':
-        headers['Signature'] = headers['Signature'].replace(
-            'algorithm="hs2019"', 'algorithm=rsa-sha256')
-    elif not algorithm:
-        headers['Signature'] += ',algorithm="rsa-sha256"'
-    elif algorithm != 'rsa-sha256':
-        # never allow HMAC! httpsig would use the signer's public key as the
-        # shared secret, so anyone could forge signatures.
+    if algorithm and algorithm not in ('hs2019', 'rsa-sha256'):
         raise RuntimeError(f'unsupported algorithm {algorithm}')
+
+    if not (signature := sig_fields.get('signature')):
+        raise RuntimeError('sig missing signature')
+    try:
+        signature = b64decode(signature)
+    except ValueError as e:
+        raise RuntimeError(f'invalid signature: {e}')
 
     if not (date := headers.get('Date')):
         raise RuntimeError('Missing Date')
@@ -1186,9 +1192,9 @@ def verify_cavage_sig():
         raise RuntimeError(f'Date is more than {HTTP_SIG_MAX_AGE} old')
 
     # https://swicg.github.io/activitypub-http-signature/#how-to-verify-a-signature
-    required_headers = ['Date', '(request-target)']
+    required_headers = ['date', '(request-target)']
     if request.method == 'POST':
-        required_headers.append('Digest')
+        required_headers.append('digest')
         digest = headers.get('Digest')
         if not digest:
             raise RuntimeError('Missing Digest')
@@ -1196,6 +1202,16 @@ def verify_cavage_sig():
         expected = b64encode(sha256(request.data).digest()).decode()
         if digest.removeprefix('SHA-256=').removeprefix('sha-256=') != expected:
             raise RuntimeError('Invalid Digest')
+
+    # https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12#section-2.1.6
+    signed_headers = (sig_fields.get('headers') or '(created)').lower().split()
+    for header in required_headers:
+        if header not in signed_headers:
+            raise RuntimeError(f'sig must cover {header}')
+
+    for header in signed_headers:
+        if header != '(request-target)' and header not in headers:
+            raise RuntimeError(f'sig covers missing header {header}')
 
     # can't use request.full_path because it includes a trailing ? even if
     # it wasn't in the request. https://github.com/pallets/flask/issues/2867
@@ -1218,21 +1234,33 @@ def verify_cavage_sig():
             break
         key = new_key
 
+        try:
+            public_key = load_pem_public_key(key.encode())
+        except (ValueError, cryptography.exceptions.UnsupportedAlgorithm) as e:
+            raise RuntimeError(f'invalid public key: {e}')
+        if not isinstance(public_key, rsa.RSAPublicKey):
+            raise RuntimeError(f'unsupported key type {public_key}')
+
         for path in paths:
             logger.debug(f'Verifying signature for {path} with key {key_id}')
+            # https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12#section-2.3
+            #
+            # the spec joins repeated headers with ', ', but gunicorn merges them
+            # with ',' before we see them, so sigs over those headers fail. we can't
+            # safely re-split, since values like Date contain commas. doesn't matter
+            # in practice, since our required headers aren't repeated.
+            signing_string = '\n'.join(
+                (f'{header}: {request.method.lower()} {path}'
+                 if header == '(request-target)'
+                 else f'{header}: {headers[header]}')
+                for header in signed_headers)
             try:
-                verifier = HeaderVerifier(headers, key,
-                                          required_headers=required_headers,
-                                          method=request.method, path=path,
-                                          sign_header='signature')
-                if verifier.verify():
-                    logger.debug('sig ok')
-                    return actor_id
-            except Exception as e:
-                # HeaderVerifier.verify raises Exception, HttpSigException,
-                # ValueError, KeyError, SystemError
-                # https://pyauth.github.io/requests-http-signature/#requests_http_signature.HTTPSignatureAuth.verify
-                raise RuntimeError(f'sig verification failed: {e}')
+                public_key.verify(signature, signing_string.encode(),
+                                  PKCS1v15(), SHA256())
+                logger.debug('sig ok')
+                return actor_id
+            except cryptography.exceptions.InvalidSignature:
+                pass
 
     raise RuntimeError('sig verification failed')
 
@@ -1510,11 +1538,31 @@ def cavage_auth(from_user, key_id):
       key_id (str)
 
     Returns:
-      httpsig.requests_auth.HTTPSignatureAuth:
+      callable: :mod:`requests` auth that adds a ``Signature`` header
     """
-    return HTTPSignatureAuth(
-        secret=from_user.private_pem(), key_id=key_id, algorithm='rsa-sha256',
-        sign_header='signature', headers=HTTP_SIG_HEADERS)
+    # parse the key once, not on every request
+    key = load_pem_private_key(from_user.private_pem(), password=None)
+
+    def auth(req):
+        """
+        Args:
+          req (requests.Request)
+
+        Returns:
+          requests.Request:
+        """
+        lines = []
+        for header in HTTP_SIG_HEADERS:
+            value = (f'{req.method.lower()} {req.path_url}'
+                     if header == '(request-target)'
+                     else req.headers[header])
+            lines.append(f'{header.lower()}: {value}')
+
+        sig = key.sign('\n'.join(lines).encode(), PKCS1v15(), SHA256())
+        req.headers['Signature'] = f'keyId="{key_id}",algorithm="rsa-sha256",signature="{b64encode(sig).decode()}",headers="{" ".join(HTTP_SIG_HEADERS).lower()}"'
+        return req
+
+    return auth
 
 
 def rfc9421_auth(from_user, key_id):

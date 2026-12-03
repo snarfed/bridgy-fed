@@ -43,6 +43,7 @@ from webutil.testutil import requests_response
 from webutil.util import json_dumps, json_loads
 import requests
 from werkzeug.exceptions import HTTPException
+from werkzeug.http import parse_dict_header
 
 # other modules are imported _after_ Fake etc classes is defined so that it's in
 # PROTOCOLS when URL routes are registered.
@@ -777,6 +778,18 @@ class TestCase(unittest.TestCase, testutil.Asserts):
             e.args = [e.args[0] + f'\nCalls: {mock_create_task.call_args_list}']
             raise
 
+    def assert_cavage_signed_by(self, user, method, url, kwargs):
+        """Checks that a mock requests call's auth signs with ``user``'s key.
+
+        Ignores ``keyId``.
+        """
+        sigs = []
+        for auth in activitypub.cavage_auth(user, ''), kwargs['auth']:
+            req = requests.Request(method, url, headers=kwargs['headers'],
+                                   auth=auth).prepare()
+            sigs.append(parse_dict_header(req.headers['Signature'])['signature'])
+        self.assertEqual(*sigs)
+
     def assert_ap_deliveries(self, mock_post, inboxes, data, from_user=None,
                              ignore=()):
         self.assertEqual(len(inboxes), len(mock_post.call_args_list),
@@ -786,9 +799,8 @@ class TestCase(unittest.TestCase, testutil.Asserts):
         for args, kwargs in mock_post.call_args_list:
             self.assertEqual(as2.CONTENT_TYPE_LD_PROFILE,
                              kwargs['headers']['Content-Type'])
-            rsa_key = kwargs['auth'].header_signer._rsa._key
-            self.assertEqual((from_user or self.user).private_pem(),
-                             rsa_key.exportKey())
+            self.assert_cavage_signed_by(from_user or self.user, 'POST', args[0],
+                                         kwargs)
             calls[args[0]] = json_loads(kwargs['data'])
 
         def check_no_ui_ids(val):

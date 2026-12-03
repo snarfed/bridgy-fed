@@ -184,7 +184,6 @@ We also use a few key external dependencies:
 * [Flask](https://flask.palletsprojects.com/)/[werkzeug](https://werkzeug.palletsprojects.com/)
 * [ndb](https://googleapis.dev/python/python-ndb/latest/)
 * [cryptography](https://cryptography.io/en/latest/)
-* [httpsig](https://github.com/snarfed/httpsig/tree/HTTPSignatureAuth-sign-header)
 * [feedparser](https://feedparser.readthedocs.io/), [feedgen](https://feedgen.kiesow.be/)
 * [gunicorn](https://gunicorn.org/)
 * [mf2py](http://microformats.github.io/mf2py/)

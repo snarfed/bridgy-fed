@@ -547,10 +547,10 @@ class FollowTest(TestCase):
                            ignore=['url'])
 
         # check that we signed with the follower's key
-        sig_template = inbox_kwargs['auth'].header_signer.signature_template
-        self.assertTrue(
-            sig_template.startswith('keyId="http://localhost/alice.com#key"'),
-            sig_template)
+        sig = requests.Request('POST', 'http://ba.r/inbox',
+                               headers=inbox_kwargs['headers'],
+                               auth=inbox_kwargs['auth']).prepare().headers['Signature']
+        self.assertTrue(sig.startswith('keyId="http://localhost/alice.com#key"'), sig)
 
         follow_id = 'https://alice.com/#follow-2022-01-02T03:04:05-https://ba.r/id'
 
@@ -809,10 +809,10 @@ class UnfollowTest(TestCase):
         }, json_loads(inbox_kwargs['data']), ignore=['url'])
 
         # check that we signed with the follower's key
-        sig_template = inbox_kwargs['auth'].header_signer.signature_template
-        self.assertTrue(
-            sig_template.startswith('keyId="http://localhost/alice.com#key"'),
-            sig_template)
+        sig = requests.Request('POST', 'http://ba.r/inbox',
+                               headers=inbox_kwargs['headers'],
+                               auth=inbox_kwargs['auth']).prepare().headers['Signature']
+        self.assertTrue(sig.startswith('keyId="http://localhost/alice.com#key"'), sig)
 
         follower = Follower.query().get()
         self.assertEqual('inactive', follower.status)

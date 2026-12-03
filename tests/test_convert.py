@@ -713,7 +713,7 @@ A ☕ reply
         path = '/convert/ap/fake:note'
         headers = test_activitypub.sign(path=path, body='', method='GET',
                                         host='fa.brid.gy', key_id=actor['id'])
-        headers['signature'] += 'foo'
+        headers['Signature'] += 'foo'
         resp = self.client.get(path, headers=headers)
         self.assertEqual(401, resp.status_code)
 
