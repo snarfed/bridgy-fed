@@ -5,7 +5,6 @@ from functools import cached_property, lru_cache
 import itertools
 import json
 import logging
-import random
 import re
 from threading import Lock
 from urllib.parse import quote, urlparse
@@ -15,7 +14,7 @@ import io
 
 from arroba.util import parse_at_uri
 import cachetools
-from Crypto.PublicKey import RSA
+from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -1059,11 +1058,16 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
             return
 
         logger.info(f'generating AP keypair for {self.key.id()}')
-        key = RSA.generate(KEY_BITS, randfunc=random.randbytes if DEBUG else None)
+        # public_exponent is required and has no default. "Unless you have a specific
+        # reason to do otherwise, you should always use 65537."
+        # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#generation
+        key = rsa.generate_private_key(public_exponent=65537, key_size=KEY_BITS)
         self.keypairs.append(KeyPair(
             protocol='activitypub', algorithm='rsa',
-            public_key_bytes=key.publickey().exportKey(format='PEM'),
-            private_key_bytes=key.exportKey(format='PEM'),
+            public_key_bytes=key.public_key().public_bytes(
+                Encoding.PEM, PublicFormat.SubjectPublicKeyInfo),
+            private_key_bytes=key.private_bytes(
+                Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption()),
         ))
         self.put()
 

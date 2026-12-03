@@ -42,7 +42,6 @@ app = [
     'libipld>=3.0.0',
     'lxml>=6.0',
     'multiformats>=0.3.1',
-    'pycryptodome>=3.0',
     'pyjwt>=2.14.0',
     'python-dateutil>=2.8.1',
     'pytz>=2026.2',

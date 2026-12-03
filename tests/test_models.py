@@ -401,7 +401,7 @@ class UserTest(TestCase):
 
         pem = user.public_pem()
         self.assertTrue(pem.decode().startswith('-----BEGIN PUBLIC KEY-----\n'), pem)
-        self.assertTrue(pem.decode().endswith('-----END PUBLIC KEY-----'), pem)
+        self.assertTrue(pem.decode().endswith('-----END PUBLIC KEY-----\n'), pem)
         self.assertEqual(1, len(user.keypairs))
         self.assertEqual('activitypub', user.keypairs[0].protocol)
         self.assertEqual('rsa', user.keypairs[0].algorithm)
@@ -418,7 +418,7 @@ class UserTest(TestCase):
 
         pem = user.private_pem()
         self.assertTrue(pem.decode().startswith('-----BEGIN RSA PRIVATE KEY-----\n'), pem)
-        self.assertTrue(pem.decode().endswith('-----END RSA PRIVATE KEY-----'), pem)
+        self.assertTrue(pem.decode().endswith('-----END RSA PRIVATE KEY-----\n'), pem)
         self.assertEqual(1, len(user.keypairs))
         self.assertEqual('activitypub', user.keypairs[0].protocol)
         self.assertEqual('rsa', user.keypairs[0].algorithm)
