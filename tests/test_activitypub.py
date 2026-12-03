@@ -4637,6 +4637,13 @@ class ActivityPubUtilsTest(TestCase):
             activitypub.signed_get('https://tinyurl.com/c42ztkn7')
 
     @patch.object(util.session, 'get')
+    def test_signed_get_invalid_domain(self, mock_get):
+        with self.assertRaises(BadRequest):
+            activitypub.signed_get('https://foo,example/bar')
+
+        mock_get.assert_not_called()
+
+    @patch.object(util.session, 'get')
     def test_signed_get_too_many_redirects(self, mock_get):
         mock_get.return_value = requests_response(
             status=302, redirected_url='http://second', allow_redirects=False)

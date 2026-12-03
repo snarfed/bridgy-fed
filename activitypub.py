@@ -1428,7 +1428,8 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
     Returns:
       requests.Response:
     """
-    if ActivityPub.owns_id(url) is False:
+    host = domain_from_link(url, minimize=False)
+    if not host or ActivityPub.owns_id(url) is False:
         abort(400, f'Invalid URL: {url}')
 
     if headers is None:
@@ -1443,7 +1444,6 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
         logger.debug(f'Sending AS2 object: {json_dumps(data, indent=2)}')
         data = json_dumps(data).encode()
 
-    host = domain_from_link(url, minimize=False)
     headers = {
         **headers,
         # required for HTTP Signature
