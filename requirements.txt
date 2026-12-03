@@ -11,7 +11,6 @@ git+https://github.com/snarfed/carbox.git#egg=carbox
 git+https://github.com/snarfed/dag-json.git#egg=dag_json
 git+https://github.com/snarfed/granary.git#egg=granary
 git+https://github.com/snarfed/lexrpc.git#egg=lexrpc
-git+https://github.com/snarfed/mf2util.git#egg=mf2util
 git+https://github.com/snarfed/oauth-dropins.git#egg=oauth_dropins
 git+https://github.com/snarfed/pymemcache.git@all#egg=pymemcache
 # note that sfw (Socket firewall) breaks when attempting to install this

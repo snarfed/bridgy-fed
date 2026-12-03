@@ -17,7 +17,6 @@ app = [
     'dag-json',
     'granary[bluesky,farcaster,nostr,rss]',
     'lexrpc[flask]',
-    'mf2util',
     'oauth-dropins[bluesky,indieauth]',
     'pymemcache',
     'pywebutil[google-cloud,html]',
@@ -41,12 +40,14 @@ app = [
     'joserfc>=1.7.3',
     'libipld>=3.0.0',
     'lxml>=6.0',
+    'mf2util>=0.5.2',
     'multiformats>=0.3.1',
     'pyjwt>=2.14.0',
     'python-dateutil>=2.8.1',
     'pytz>=2026.2',
     'requests>=2.22',
     'requests-http-signature>=2.0.0',
+    'requests-oauth2client>=1.8.0',
     'tldextract>=5.3.1',
     'ujson>=6.0.0',
     'websockets>=16.0',
@@ -82,7 +83,6 @@ dag-json =          { editable = true, path = "../dag-json" }
 flask-gae-static =  { editable = true, path = "../flask-gae-static" }
 granary =           { editable = true, path = "../granary" }
 lexrpc =            { editable = true, path = "../lexrpc" }
-mf2util =           { editable = true, path = "../mf2util" }
 oauth-dropins =     { editable = true, path = "../oauth-dropins" }
 pymemcache =        { editable = true, path = "../pymemcache" }
 pywebutil =         { editable = true, path = "../webutil" }
