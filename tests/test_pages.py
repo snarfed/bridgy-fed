@@ -1016,6 +1016,11 @@ class PagesTest(TestCase):
         self.assertEqual('/', resp.headers['Location'])
         self.assertNotIn(LOGINS_SESSION_KEY, session)
 
+        cookie = self.client.get_cookie('__Host-session')
+        self.assertTrue(cookie.secure)
+        self.assertEqual('/', cookie.path)
+        self.assertTrue(cookie.origin_only)
+
     def test_settings_no_logins(self):
         resp = self.client.get('/settings')
         self.assertEqual(302, resp.status_code)
