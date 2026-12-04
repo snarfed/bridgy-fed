@@ -3,6 +3,7 @@
 Drives the shared code through the Mastodon OAuth server, since it has the
 simplest client registration.
 """
+import logging
 import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -155,6 +156,24 @@ class ProxyTest(TestCase):
     def test_tampered_code_rejected(self):
         code = self.code()
         self.assertEqual(400, self.token(code[:-1] + '!').status_code)
+
+    @patch('webutil.util.PROD', True)
+    def test_doesnt_log_secrets(self):
+        with self.assertLogs() as logs:
+            code = self.code()
+            resp = self.token(code)
+            self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+            self.client.post('/api/v1/apps', base_url=BASE_URL, data={
+                'client_name': 'My App',
+                'redirect_uris': REDIRECT_URI,
+            }, headers={'Authorization': 'Bearer sekret', 'DPoP': 'deepop'})
+
+        # prod logs at INFO, and authlib logs tokens at DEBUG
+        output = '\n'.join(r.getMessage() for r in logs.records
+                           if r.levelno >= logging.INFO)
+        for secret in (code, resp.json['access_token'], self.client_secret,
+                       'sekret', 'deepop'):
+            self.assertNotIn(secret, output)
 
     def test_cross_type_blob_rejected_as_code(self):
         """A signed access token used as an authorization code must be rejected."""
