@@ -54,6 +54,18 @@ BLOCKED_USER_AGENTS = (
 app.before_request(flask_util.block(cidrs=BLOCKED_CIDRS,
                                     user_agents=BLOCKED_USER_AGENTS))
 
+# CSRF protection. exempt endpoints that browser clients on other sites call with
+# their own credentials, eg bearer tokens, not our session cookie
+app.before_request(flask_util.block_cross_origin(report_only=True, exempt_paths=(
+    '/api/',
+    '/oauth/atproto/par',
+    '/oauth/atproto/token',
+    '/oauth/par',
+    '/oauth/token',
+    '/webmention',
+    '/xrpc/',
+)))
+
 app.register_error_handler(Exception, flask_util.handle_exception)
 app.register_error_handler(PermissionDenied, flask_util.handle_read_only_permission_denied)
 
