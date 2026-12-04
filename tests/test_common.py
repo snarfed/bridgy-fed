@@ -149,6 +149,17 @@ class CommonTest(TestCase):
         common.create_task('receive')
         self.assertNotIn('schedule_time', mock_create_task.call_args[1]['task'])
 
+    def test_log_request_redacts_migrate_to(self):
+        with app.test_request_context('/', method='POST', data={
+            'id': 'fake:dm',
+            'content': ' Migrate-To new.pds.com alice@pds.com aly.ce Hunter2',
+        }), self.assertLogs() as logs:
+            common.log_request()
+
+        output = '\n'.join(logs.output)
+        self.assertIn('fake:dm', output)
+        self.assertNotIn('Hunter2', output)
+
     def test_bot_user_ids(self):
         self.make_user('fa.brid.gy', cls=Web, ap_subdomain='fa',
                        copies=[Target(protocol='efake', uri='efake:fa-bot'),

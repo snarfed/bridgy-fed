@@ -320,7 +320,11 @@ def log_request():
 
     Limits each value to 1000 chars."""
     logger.info(f'Params:\n' + '\n'.join(
-        f'{k} = {v[:1000]}' for k, v in request.values.items()))
+        f'{k} = {v[:1000]}'
+        for k, v in request.values.items()
+        # the migrate-to DM command has a password
+        if not (k == 'content' and v.strip().lower().startswith('migrate-to'))
+    ))
 
 
 def secret_key_auth(fn):

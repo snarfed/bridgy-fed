@@ -57,13 +57,11 @@ def log_request_response(fn):
     """Logs the full request and response for this view."""
     def wrapper(*args, **kwargs):
         logger.info(f'>> {request.method} {request.url}')
-        for header in 'Authorization', 'DPoP':
-            if val := request.headers.get(header):
-                logger.info(f'>> {header}: {val}')
-        if body := request.get_data(as_text=True):
-            logger.info(f'>> body: {body}')
-        elif request.form:
-            logger.info(f'>> form: {dict(request.form)}')
+        logger.info(f'>> headers: {util.redact(request.headers)}')
+        if request.form:
+            logger.info(f'>> form: {util.redact(request.form)}')
+        elif body := request.get_json(silent=True):
+            logger.info(f'>> body: {util.redact(body)}')
 
         try:
             resp = fn(*args, **kwargs)
@@ -74,7 +72,9 @@ def log_request_response(fn):
             logger.info(f'<< {e.code}: {body}')
             raise
 
-        if not isinstance(resp, str):
+        if isinstance(resp, dict):
+            logger.info(f'<< {util.redact(resp)}')
+        elif not isinstance(resp, str):
             logger.info(f'<< {resp}')
             # errors are the interesting ones, and a Response's repr is just its size
             if getattr(resp, 'status_code', 200) >= 400:
@@ -96,11 +96,11 @@ def decode_jwt(val, typ):
         payload = jwt.decode(val, key=models.ENCRYPTED_PROPERTY_KEYS_BYTES[0],
                              algorithms=[JWT_ALG])
     except jwt.InvalidTokenError as e:
-        logger.info(f'decode failed for {val}: {e}')
+        logger.info(f'decode failed for {util.redact(val)}: {e}')
         return None
 
     if payload.get('typ') != typ:
-        logger.info(f"expected type {typ} but got {payload['typ']} in {val}")
+        logger.info(f"expected type {typ} but got {payload['typ']} in {util.redact(val)}")
         return None
 
     return payload
@@ -367,7 +367,8 @@ class Proxy:
             logger.info(err)
             resp = cls.SERVER.handle_error_response(None, err)
 
-        logger.info(f'<< {resp.get_data(as_text=True)}, Location: {resp.headers.get("Location")}')
+        location, code = util.remove_query_param(resp.headers.get('Location', ''), 'code')
+        logger.info(f'<< {resp.get_data(as_text=True)}, Location: {location} code: {util.redact(code)}')
         return resp
 
     @classmethod
@@ -451,7 +452,7 @@ class Proxy:
         Resolves the oauth-dropins auth entity to a Bridgy Fed user via
         :func:`pages.login_to_user_key`, then hands off to :meth:`grant_or_deny`.
         """
-        logger.info(f'auth_entity: {auth_entity}, state: {state}')
+        logger.info(f'auth_entity: {auth_entity.key if auth_entity else None}, state: {state}')
 
         if not auth_entity:
             flash("OK, you're not logged in.")

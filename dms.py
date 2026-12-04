@@ -552,20 +552,24 @@ def receive(*, from_user, obj):
 
     inner_as1 = (as1.get_object(obj.as1) if as1.object_type(obj.as1) == 'post'
                  else obj.as1)
-    logger.info(f'got DM from {from_user.key.id()} to {to_proto.LABEL}: {inner_as1.get("content")}')
-
     # parse message
     text = util.remove_invisible_chars(source.html_to_text(inner_as1.get('content', '')))
     # preserve case because some args are case sensitive, eg migrate-to password
     tokens = text.strip().split()
-    logger.info(f'  tokens: {tokens}')
 
     # remove @-mention of bot, if any
     bot_handles = (DOMAINS + ids.BOT_ACTOR_AP_IDS
                    + tuple(h.lstrip('@') for h in ids.BOT_ACTOR_AP_HANDLES))
     if tokens and tokens[0].lstrip('@').lower() in bot_handles:
-        logger.debug(f'  first token is bot mention, removing')
+        logger.debug(f'first token is {tokens[0]}, removing')
         tokens = tokens[1:]
+
+    # migrate-to has a password; redact it
+    loggable = tokens
+    if tokens and tokens[0] == 'migrate-to':
+        loggable = tokens[:4]
+
+    logger.info(f'got DM from {from_user.key.id()} to {to_proto.LABEL}: {loggable}')
 
     if not tokens:
         return r'¯\_(ツ)_/¯', 204

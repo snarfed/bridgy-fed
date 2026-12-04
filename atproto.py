@@ -1495,7 +1495,7 @@ class ATProto(User, Protocol):
 
         resp = bs.client.com.atproto.server.createAccount(
             create_input, headers={'Authorization': f'Bearer {service_token}'})
-        logger.info(f'Created account for {did} on {pds} : {resp}')
+        logger.info(f'Created account for {did} on {pds} : {util.redact(resp)}')
         assert resp['did'] == did
         return resp
 
