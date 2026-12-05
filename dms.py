@@ -1,6 +1,7 @@
 """Protocol-independent code for sending and receiving DMs aka chat messages."""
 from dataclasses import dataclass
 from datetime import timedelta
+import html
 import inspect
 import logging
 from typing import Callable, Optional
@@ -413,7 +414,7 @@ def migrate_to_atproto(from_user, to_proto, pds, email, handle, password,
     common.create_task(queue='migrate-out', user=from_user.key.urlsafe(),
                        auth=auth.key.urlsafe(), protocol=ATProto.LABEL)
 
-    return f"OK, we've migrated your bridged Atmosphere (Bluesky) account to <code>{resp['handle']}</code> on {pds_domain}."
+    return f"OK, we've migrated your bridged Atmosphere (Bluesky) account to <code>{html.escape(resp['handle'])}</code> on {html.escape(pds_domain)}. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only)."
 
 
 @command(None, from_user_bridged=True, to_user_bridged='eligible',

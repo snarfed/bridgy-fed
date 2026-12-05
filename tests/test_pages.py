@@ -1820,7 +1820,7 @@ class PagesTest(TestCase):
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/settings', resp.headers['Location'])
         self.assertEqual(
-            "OK, we've migrated your bridged Atmosphere (Bluesky) account to aly.ce on new.pds.com.",
+            "OK, we've migrated your bridged Atmosphere (Bluesky) account to aly.ce on new.pds.com. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only).",
             get_flashed_messages()[0])
 
         mock_create.assert_called_once_with(

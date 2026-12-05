@@ -774,7 +774,8 @@ def migrate_to_atproto_create_account(user=None):
     common.create_task(queue='migrate-out', user=user.key.urlsafe(),
                        auth=auth.key.urlsafe(), protocol=ATProto.LABEL)
 
-    flash(f"OK, we've migrated your bridged Atmosphere (Bluesky) account to {resp['handle']} on {pds_domain}.")
+    flash(f"OK, we've migrated your bridged Atmosphere (Bluesky) account to {html.escape(resp['handle'])} on {html.escape(pds_domain)}. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only).",
+          escape=False)
     return redirect('/settings')
 
 

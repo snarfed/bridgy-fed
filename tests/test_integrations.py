@@ -2278,7 +2278,7 @@ class IntegrationTests(TestCase):
         reply = mock_post.call_args_list[-1]
         self.assertEqual(('https://inst/alice/inbox',), reply.args)
         self.assertEqual(
-            "<p>OK, we've migrated your bridged Atmosphere (Bluesky) account to <code>myhandle.new.pds.com</code> on new.pds.com.</p>",
+            "<p>OK, we've migrated your bridged Atmosphere (Bluesky) account to <code>myhandle.new.pds.com</code> on new.pds.com. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only).</p>",
             json_loads(reply.kwargs['data'])['object']['content'])
 
     @patch.object(util.session, 'post')
