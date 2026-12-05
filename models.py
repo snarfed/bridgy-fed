@@ -1797,7 +1797,10 @@ class Object(AddRemoveMixin, StringIdModel):
         * Validate that multi-element farcaster lists are all USER_DATA_ADD messages
         * Set/remove the activity label
         * Strip @context from as2 (we don't do LD) to save disk space
+        * Block storing DMs, since they may contain secrets (eg passwords)
         """
+        assert not as1.is_dm(self.as1), f"shouldn't store DM {self.key.id()}"
+
         if len(self.farcaster) > 1:
             for msg in self.farcaster:
                 data = Message.FromString(msg).data

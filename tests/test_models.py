@@ -3826,7 +3826,9 @@ class ModelsTest(TestCase):
                                    to=[{'objectType': 'group', 'alias': '@private'}]),
             self.bridged_to_object('efake:unlisted', objectType='note',
                                    to=[{'objectType': 'group', 'alias': '@unlisted'}]),
-            self.bridged_to_object('efake:dm', objectType='note', to=['efake:bob']),
+            # DMs can't be stored
+            Object(id='efake:dm', source_protocol='efake', our_as1={
+                'author': 'efake:alice', 'objectType': 'note', 'to': ['efake:bob']}),
             self.bridged_to_object('efake:eve-note', objectType='note',
                                    author='efake:eve'),
             self.bridged_to_object('efake:out-note', objectType='note',
@@ -3881,8 +3883,8 @@ class ModelsTest(TestCase):
                                           deleted=True)),
             (Gone, self.bridged_to_object('efake:reply-deleted', objectType='comment',
                                           inReplyTo='efake:bob-deleted')),
-            (NotFound, self.bridged_to_object('efake:dm', objectType='note',
-                                              to=['efake:bob'])),
+            (NotFound, Object(id='efake:dm', source_protocol='efake', our_as1={
+                'author': 'efake:alice', 'objectType': 'note', 'to': ['efake:bob']})),
             (NotFound, self.bridged_to_object('efake:eve-note', objectType='note',
                                               author='efake:eve')),
             (NotFound, self.bridged_to_object('efake:share-eve',

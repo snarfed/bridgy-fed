@@ -3289,14 +3289,7 @@ class ActivityPubTest(TestCase):
         }, resp.json, ignore=['@context'])
 
     def test_outbox_protocol_bot_user(self, *_):
-        user = self.make_user('bsky.brid.gy', cls=Web, ap_subdomain='bsky')
-        self.store_object(id='https://bsky.brid.gy/#dm', users=[user.key],
-                          source_protocol='web', our_as1={
-                              'objectType': 'note',
-                              'author': 'bsky.brid.gy',
-                              'content': 'a DM',
-                              'to': ['https://inst/alice'],
-                          })
+        self.make_user('bsky.brid.gy', cls=Web, ap_subdomain='bsky')
 
         resp = self.client.get(f'/bsky.brid.gy/outbox',
                                base_url='https://bsky.brid.gy')
@@ -3348,11 +3341,6 @@ class ActivityPubTest(TestCase):
                     'object': 'fake:bob',
                 }),
                 ('fake:deleted', True, {'objectType': 'note', 'content': 'gone'}),
-                ('fake:dm', False, {
-                    'objectType': 'note',
-                    'content': 'a DM',
-                    'to': ['fake:bob'],
-                }),
                 ('fake:reply-eve', False, {
                     'objectType': 'comment',
                     'content': 'hi eve',
@@ -6402,27 +6390,20 @@ class ActivityPubUtilsTest(TestCase):
         bot = self.make_user('web.brid.gy', cls=Web)
         user = self.make_user(ACTOR['id'], cls=ActivityPub, obj_as2=ACTOR)
 
-        dm = Object(id='https://internal.brid.gy/dm', source_protocol='web', our_as1={
+        dm = Object(id='https://web.brid.gy/#dm', source_protocol='web', our_as1={
             'objectType': 'note',
             'author': 'web.brid.gy',
             'content': 'hello world',
             'to': [ACTOR['id']],
         })
-        dm.put()
         self.assertTrue(ActivityPub.send(dm, ACTOR['inbox'], from_user=bot))
 
         self.assert_ap_deliveries(mock_post, (ACTOR['inbox'],), {
             'type': 'Note',
-            'id': 'http://localhost/r/https://internal.brid.gy/dm',
+            'id': 'https://web.brid.gy/#dm',
             'attributedTo': 'https://web.brid.gy/web.brid.gy',
             'content': '<p>hello world</p>',
             'contentMap': {'en': '<p>hello world</p>'},
-            'url': {
-                'href': 'https://internal.brid.gy/dm',
-                'rel': 'canonical',
-                'mediaType': 'text/html',
-                'type': 'Link',
-            },
         }, ignore=['@context', 'to'])
 
     @patch.object(util.session, 'post')

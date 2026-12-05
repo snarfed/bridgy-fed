@@ -1402,6 +1402,7 @@ class Protocol:
             if (prior == 'done' or obj.new is False) and obj.changed is not True:
                 error('Already seen', status=204)
 
+        # DMs may contain secrets, eg migrate-to password, so don't log or store them
         pruned = {k: v for k, v in obj.as1.items()
                   if k not in ('contentMap', 'replies', 'signature')}
         delay = ''
@@ -1412,7 +1413,10 @@ class Protocol:
                            - received_at.replace(tzinfo=None)
                            ).total_seconds())
             delay = f'({delay_s} s behind)'
-        logger.info(f'Receiving {from_cls.LABEL} {obj.type} {id} {delay} AS1: {json_dumps(pruned, indent=2)}')
+
+        is_dm = as1.is_dm(obj.as1)
+        pruned_str = '<redacted>' if is_dm else json_dumps(pruned, indent=2)
+        logger.info(f"Receiving {from_cls.LABEL} {obj.type} {id} {delay} AS1: {pruned_str}")
 
         # check authorization
         # https://www.w3.org/wiki/ActivityPub/Primer/Authentication_Authorization
@@ -1503,7 +1507,8 @@ class Protocol:
         # TODO: unify with big obj.type conditional below. would have to merge
         # this with the DM handling block lower down.
         crud_obj = None
-        if obj.type in ('post', 'update') and inner_obj_as1.keys() > set(['id']):
+        if (obj.type in ('post', 'update') and inner_obj_as1.keys() > set(['id'])
+                and not is_dm):
             # normalize_ids may have converted the inner object id to a user id
             # (eg Web profile URL to domain), so normalize back to the profile
             # object id to find the right existing Object in the datastore
@@ -1586,8 +1591,10 @@ class Protocol:
 
         elif obj.type == 'post':
             # handle DMs to bot users
-            if as1.is_dm(obj.as1):
-                return dms.receive(from_user=from_user, obj=obj)
+            if is_dm:
+                ret = dms.receive(from_user=from_user, obj=obj)
+                memcache.memcache.set(memcache_key, 'done', expire=7 * 24 * 60 * 60)
+                return ret
 
         # fetch actor if necessary
         is_user = from_user.is_profile(orig_obj)

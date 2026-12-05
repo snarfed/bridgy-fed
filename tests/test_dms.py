@@ -19,6 +19,7 @@ import dms
 from dms import maybe_send, receive
 import ids
 from models import DM, Follower, Object, PROTOCOLS, Target
+import protocol
 from ui import UIProtocol
 from web import Web
 
@@ -174,6 +175,33 @@ class DmsTest(TestCase):
         self.assertEqual(('¯\\_(ツ)_/¯', 204), receive(from_user=alice, obj=obj))
         self.assertEqual([], OtherFake.sent)
         self.assertEqual([], ExplicitFake.sent)
+
+    def test_receive_doesnt_store_dm(self):
+        self.make_user(id='other.brid.gy', cls=Web)
+        self.make_user('efake:alice', cls=ExplicitFake, enabled_protocols=['other'],
+                       obj_id='efake:alice')
+
+        ExplicitFake.receive_as1({
+            **DM_BASE,
+            'content': 'foo bar baz',
+        })
+        self.assertIsNone(Object.get_by_id('efake:dm'))
+
+    def test_receive_sets_done_in_memcache(self):
+        self.make_user(id='other.brid.gy', cls=Web)
+        self.make_user('efake:alice', cls=ExplicitFake, enabled_protocols=['other'],
+                       obj_id='efake:alice')
+
+        dm = {
+            **DM_BASE,
+            'content': 'foo bar baz',
+        }
+        ExplicitFake.receive_as1(dm)
+        self.assertEqual(b'done', memcache.memcache.get(
+            protocol.activity_id_memcache_key('efake:dm')))
+
+        self.assertEqual(('{\n  "error": "Already seen"\n}\n', 204),
+                         ExplicitFake.receive_as1(dm))
 
     def test_receive_unknown_text(self):
         self.make_user(id='other.brid.gy', cls=Web)

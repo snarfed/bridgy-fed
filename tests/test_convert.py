@@ -331,11 +331,11 @@ class ConvertTest(testutil.TestCase):
                                base_url='https://fa.brid.gy/')
         self.assertEqual(404, resp.status_code)
 
-    def test_activitypub_to_web_dm(self):
+    def test_activitypub_to_web_not_public(self):
         Object(id='http://foo', our_as1={
             'objectType': 'note',
             'content': 'hi',
-            'to': ['http://bob'],
+            'to': [{'objectType': 'group', 'alias': '@private'}],
         }).put()
 
         resp = self.client.get('/convert/web/http://foo',
