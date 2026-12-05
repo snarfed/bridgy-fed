@@ -2785,7 +2785,6 @@ def receive_task():
     ``changed``, HTTP request details, etc. See stash for attempt at this for
     :class:`web.Web`.
     """
-    common.log_request()
     form = request.form.to_dict()
 
     authed_as = form.pop('authed_as', None)
@@ -2794,6 +2793,12 @@ def receive_task():
     obj = Object.from_request()
     assert obj
     assert obj.source_protocol
+
+    # DMs may contain secrets, eg migrate-to password, so don't log them
+    if as1.is_dm(obj.as1):
+        logger.info(f'Params: <redacted DM> {obj.key.id()} authed_as={authed_as}')
+    else:
+        common.log_request()
 
     obj.new = True
     if 'new' in request.values:

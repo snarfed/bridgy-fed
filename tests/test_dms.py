@@ -1,4 +1,5 @@
 """Unit tests for dms.py."""
+import logging
 from unittest import mock
 from unittest.mock import patch
 
@@ -186,6 +187,26 @@ class DmsTest(TestCase):
             'content': 'foo bar baz',
         })
         self.assertIsNone(Object.get_by_id('efake:dm'))
+
+    def test_receive_task_doesnt_log_dm(self):
+        self.make_user(id='other.brid.gy', cls=Web)
+        self.make_user('efake:alice', cls=ExplicitFake, enabled_protocols=['other'],
+                       obj_id='efake:alice')
+
+        with self.assertLogs() as logs:
+            resp = self.post('/queue/receive', data={
+                'our_as1': json_dumps({
+                    **DM_BASE,
+                    'content': 'migrate-to pds.example alice@example.com alice.example sekret',
+                }),
+                'source_protocol': 'efake',
+                'authed_as': 'efake:alice',
+            })
+
+        # prod logs at INFO
+        output = '\n'.join(r.getMessage() for r in logs.records
+                           if r.levelno >= logging.INFO)
+        self.assertNotIn('sekret', output)
 
     def test_receive_sets_done_in_memcache(self):
         self.make_user(id='other.brid.gy', cls=Web)
