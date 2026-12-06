@@ -57,7 +57,7 @@ class NostrHubTest(TestCase):
 
         self.bob = self.make_nostr('bob', BOB_NSEC_URI, BOB_PUBKEY)
 
-    def make_nostr(self, name, nsec, pubkey, **props):
+    def make_nostr(self, name, nsec, pubkey, enabled_protocols=('fake',), **props):
         nip05 = f'{name}@example.com'
         pubkey_uri = f'nostr:{pubkey}'
         profile = Object(id=pubkey_uri, nostr=id_and_sign({
@@ -69,7 +69,8 @@ class NostrHubTest(TestCase):
                 'nip05': nip05,
             }),
         }, privkey=nsec))
-        return self.make_user(pubkey_uri, cls=Nostr, enabled_protocols=['fake'],
+        return self.make_user(pubkey_uri, cls=Nostr,
+                              enabled_protocols=list(enabled_protocols),
                               obj_key=profile.put(), valid_nip05=nip05, **props)
 
     def serve_and_subscribe(self, events):
@@ -95,6 +96,12 @@ class NostrHubTest(TestCase):
 
         nostr_hub._load_users()
         self.assertEqual(set((PUBKEY, EVE_PUBKEY)), nostr_hub.bridged_pubkeys)
+        self.assertEqual(set((BOB_PUBKEY, FRANK_PUBKEY)), nostr_hub.nostr_pubkeys)
+
+    def test_load_users_object_feed_followers(self, _, __):
+        self.make_nostr('frank', FRANK_NSEC_URI, FRANK_PUBKEY, enabled_protocols=[],
+                        has_object_feed_followers_on=['web'])
+        nostr_hub._load_users()
         self.assertEqual(set((BOB_PUBKEY, FRANK_PUBKEY)), nostr_hub.nostr_pubkeys)
 
     def test_init_subscribe_to_relays(self, _, __):

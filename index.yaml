@@ -49,10 +49,22 @@ indexes:
   - name: enabled_protocols
   - name: updated
 
+- kind: ATProto
+  properties:
+  - name: status
+  - name: has_object_feed_followers_on
+  - name: updated
+
 - kind: Farcaster
   properties:
   - name: status
   - name: enabled_protocols
+  - name: updated
+
+- kind: Farcaster
+  properties:
+  - name: status
+  - name: has_object_feed_followers_on
   - name: updated
 
 - kind: Follower
@@ -102,6 +114,12 @@ indexes:
   properties:
   - name: status
   - name: enabled_protocols
+  - name: updated
+
+- kind: Nostr
+  properties:
+  - name: status
+  - name: has_object_feed_followers_on
   - name: updated
 
 - kind: Object

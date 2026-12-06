@@ -93,6 +93,12 @@ class FarcasterHubTest(TestCase):
         self.assertEqual({123, 789}, farcaster_hub.fids)
         self.assertEqual({456, 999}, farcaster_hub.bridged_fids)
 
+    def test_load_fids_object_feed_followers(self):
+        self.make_user('farcaster://789', cls=Farcaster,
+                       has_object_feed_followers_on=['web'])
+        farcaster_hub._load_fids()
+        self.assertEqual({123, 789}, farcaster_hub.fids)
+
     def test_subscribe_post_from_bridged_out_user(self):
         msg = message("""
 type: MESSAGE_TYPE_CAST_ADD

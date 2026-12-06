@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread, Timer
 import time
 
 import cachetools
+from google.cloud import ndb
 from google.cloud.ndb import context
 from google.cloud.ndb.exceptions import ContextError
 from granary.nostr import (
@@ -89,10 +90,12 @@ def _load_users(subscribe=True):
         try:
             loaded_at = util.now().replace(tzinfo=None)
 
-            new_nostr = Nostr.query(Nostr.status == None,
-                                    Nostr.enabled_protocols != None,
-                                    Nostr.updated > pubkeys_loaded_at,
-                                    ).fetch()
+            new_nostr = Nostr.query(
+                Nostr.status == None,
+                ndb.OR(Nostr.enabled_protocols != None,
+                       Nostr.has_object_feed_followers_on != None),
+                Nostr.updated > pubkeys_loaded_at,
+            ).fetch()
             Nostr.load_multi(new_nostr)
             for user in new_nostr:
                 nostr_pubkeys.add(uri_to_id(user.key.id()))

@@ -135,9 +135,11 @@ def _load_dids():
 
     with ndb_client.context(**NDB_CONTEXT_KWARGS):
         try:
-            atproto_query = ATProto.query(ATProto.status == None,
-                                          ATProto.enabled_protocols != None,
-                                          ATProto.updated > atproto_loaded_at)
+            atproto_query = ATProto.query(
+                ATProto.status == None,
+                ndb.OR(ATProto.enabled_protocols != None,
+                       ATProto.has_object_feed_followers_on != None),
+                ATProto.updated > atproto_loaded_at)
             loaded_at = ATProto.query().order(-ATProto.updated).get().updated
             new_atproto = [key.id() for key in atproto_query.iter(keys_only=True)]
             atproto_dids.update(new_atproto)

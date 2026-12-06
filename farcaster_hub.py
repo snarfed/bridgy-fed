@@ -8,6 +8,7 @@ import logging
 from threading import Event, Thread, Timer
 import time
 
+from google.cloud import ndb
 from google.cloud.ndb import context
 from google.cloud.ndb.exceptions import ContextError
 from google.protobuf import text_format
@@ -94,10 +95,12 @@ def _load_fids():
         try:
             loaded_at = util.now().replace(tzinfo=None)
 
-            new_fc = Farcaster.query(Farcaster.status == None,
-                                     Farcaster.enabled_protocols != None,
-                                     Farcaster.updated > fids_loaded_at,
-                                     ).fetch()
+            new_fc = Farcaster.query(
+                Farcaster.status == None,
+                ndb.OR(Farcaster.enabled_protocols != None,
+                       Farcaster.has_object_feed_followers_on != None),
+                Farcaster.updated > fids_loaded_at,
+            ).fetch()
             fids.update(user.fid for user in new_fc)
 
             new_bridged = []
