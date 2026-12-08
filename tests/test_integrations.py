@@ -116,6 +116,15 @@ BSKY_SEND_MESSAGE_RESP = requests_response({  # sendMessage
     'sender': {'did': 'did:plc:unused'},
     'sentAt': '2022-01-02T03:04:06+00:00',
 })
+NEW_ALICE_MOVE_TARGET_RESP = requests_response({
+    '@context': 'https://www.w3.org/ns/activitystreams',
+    'type': 'Person',
+    'id': 'https://inst2/new-alice',
+    'preferredUsername': 'alice',
+    'inbox': 'https://inst2/new-alice/inbox',
+    'alsoKnownAs': ['https://inst/alice'],
+}, content_type=as2.CONTENT_TYPE)
+IMAGE_RESP = requests_response('blob', headers={'Content-Type': 'image/jpeg'})
 
 
 class IntegrationTests(TestCase):
@@ -2506,7 +2515,7 @@ class IntegrationTests(TestCase):
 
     @patch.object(util.session, 'post', return_value=requests_response('OK'))  # PLC create DID
     @patch.object(util.session, 'get',
-                  return_value=requests_response('blob', headers={'Content-Type': 'image/jpeg'}))
+                  side_effect=[NEW_ALICE_MOVE_TARGET_RESP] + [IMAGE_RESP] * 10)
     def test_activitypub_move_rewires_bridge_followers(self, mock_get, mock_post):
         """AP => AP Move rewires ATProto and Web bridge followers.
 
@@ -2545,7 +2554,7 @@ class IntegrationTests(TestCase):
     # PLC create DID
     @patch.object(util.session, 'post', return_value=requests_response('OK'))
     @patch.object(util.session, 'get',
-                  return_value=requests_response('blob', headers={'Content-Type': 'image/jpeg'}))
+                  side_effect=[NEW_ALICE_MOVE_TARGET_RESP] + [IMAGE_RESP] * 10)
     def test_activitypub_move_bridges_target_to_atproto(self, mock_get, mock_post):
         """AP => AP Move for a bridged user. Should move the copy account.
 

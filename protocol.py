@@ -1861,6 +1861,17 @@ class Protocol:
         if not to_cls:
             error(f"Couldn't determine protocol for target {target_id}")
 
+        # check that the target has an alias back to the source, so we know it
+        # consented to the move. refetch it so that we use its current aliases.
+        # https://docs.joinmastodon.org/spec/activitypub/#Move
+        target = to_cls.load(target_id, remote=True, raise_=False)
+        if not target or not target.as1:
+            error(f"Couldn't load Move target {target_id}")
+
+        aliases = util.get_list(target.as1, 'alsoKnownAs')
+        if not {actor_id, from_user.key.id(), from_user.profile_id()} & set(aliases):
+            error(f"Move target {target_id} doesn't have {actor_id} in alsoKnownAs: {aliases}")
+
         # enabled_protocols are set below
         to_user = to_cls.get_or_create(target_id, manual_opt_out=False,
                                        allow_opt_out=True)

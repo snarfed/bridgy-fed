@@ -4438,6 +4438,11 @@ class ProtocolReceiveTest(TestCase):
         """Test Move activity updates followers to new account."""
         alice = self.make_user('fake:alice', cls=Fake, obj_id='fake:alice')
         new_alice = self.make_user('efake:new-alice', cls=ExplicitFake, obj_id='efake:new-alice')
+        ExplicitFake.fetchable['efake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'efake:new-alice',
+            'alsoKnownAs': ['fake:alice'],
+        }
 
         # followers
         # OtherFake - should move to new_alice
@@ -4486,6 +4491,11 @@ class ProtocolReceiveTest(TestCase):
                                enabled_protocols=['efake'],
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:alice'],
+        }
 
         # active follower (different protocol from both alice and new_alice) - should be moved
         carol = self.make_user('efake:carol', cls=ExplicitFake)
@@ -4544,8 +4554,10 @@ class ProtocolReceiveTest(TestCase):
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake, obj_as1={
             'objectType': 'person',
+            'alsoKnownAs': ['other:alice'],
             'urls': [{'value': 'efake:external', 'rel': 'alternate'}],
         })
+        Fake.fetchable['fake:new-alice'] = new_alice.obj.as1
 
         _, code = OtherFake.receive_as1({
             'objectType': 'activity',
@@ -4570,8 +4582,10 @@ class ProtocolReceiveTest(TestCase):
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake, obj_as1={
             'objectType': 'person',
+            'alsoKnownAs': ['other:alice'],
             'urls': [{'value': 'unknown:external', 'rel': 'canonical'}],
         })
+        Fake.fetchable['fake:new-alice'] = new_alice.obj.as1
 
         _, code = OtherFake.receive_as1({
             'objectType': 'activity',
@@ -4597,8 +4611,10 @@ class ProtocolReceiveTest(TestCase):
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake, obj_as1={
             'objectType': 'person',
+            'alsoKnownAs': ['other:alice'],
             'urls': [{'value': 'unknown:external', 'rel': 'canonical'}],
         })
+        Fake.fetchable['fake:new-alice'] = new_alice.obj.as1
 
         _, code = OtherFake.receive_as1({
             'objectType': 'activity',
@@ -4627,8 +4643,10 @@ class ProtocolReceiveTest(TestCase):
                                enabled_protocols=['efake'], copies=[])
         new_alice = self.make_user('fake:new-alice', cls=Fake, obj_as1={
             'objectType': 'person',
+            'alsoKnownAs': ['other:alice'],
             'urls': [{'value': 'efake:external', 'rel': 'alternate'}],
         })
+        Fake.fetchable['fake:new-alice'] = new_alice.obj.as1
 
         _, code = OtherFake.receive_as1({
             'objectType': 'activity',
@@ -4649,6 +4667,11 @@ class ProtocolReceiveTest(TestCase):
         """Bridged into a protocol with no bot user, eg Web. Shouldn't crash."""
         alice = self.make_user('other:alice', cls=OtherFake, obj_id='other:alice')
         new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:alice'],
+        }
 
         _, code = OtherFake.receive_as1({
             'objectType': 'activity',
@@ -4674,9 +4697,11 @@ class ProtocolReceiveTest(TestCase):
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake, obj_as1={
             'objectType': 'person',
+            'alsoKnownAs': ['other:alice'],
             'id': 'fake:new-alice',
             'published': util.now().isoformat(),
         })
+        Fake.fetchable['fake:new-alice'] = new_alice.obj.as1
         self.assertEqual('requires-old-account', new_alice.status)
 
         _, code = OtherFake.receive_as1({
@@ -4702,6 +4727,11 @@ class ProtocolReceiveTest(TestCase):
         self.make_user('other.brid.gy', cls=Web)
         alice = self.make_user('other:alice', cls=OtherFake, obj_id='other:alice')
         new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:alice'],
+        }
 
         with patch.object(Fake, 'handle_as', return_value=alice.handle):
             _, code = OtherFake.receive_as1({
@@ -4722,6 +4752,11 @@ class ProtocolReceiveTest(TestCase):
         self.make_user('other.brid.gy', cls=Web)
         alice = self.make_user('other:alice', cls=OtherFake, obj_id='other:alice')
         new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:alice'],
+        }
 
         with patch.object(Fake, 'handle_as', return_value='custom.example'):
             _, code = OtherFake.receive_as1({
@@ -4744,6 +4779,11 @@ class ProtocolReceiveTest(TestCase):
                                enabled_protocols=['efake'],
                                copies=[Target(protocol='efake', uri='efake:alice')])
         new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:alice'],
+        }
 
         def handle_as(to_proto, short=False):
             return {OtherFake: alice.handle,
@@ -4767,6 +4807,56 @@ class ProtocolReceiveTest(TestCase):
         self.assertEqual({}, ExplicitFake.usernames)
         self.assertEqual({'fake:new-alice': f'other:handle:{new_alice.handle}'},
                          OtherFake.usernames)
+
+    def test_move_target_doesnt_alias_source(self):
+        """Move to an account that doesn't list the source in alsoKnownAs fails."""
+        self.make_user('efake.brid.gy', cls=Web)
+        alice = self.make_user('other:alice', cls=OtherFake, obj_id='other:alice',
+                               enabled_protocols=['efake'],
+                               copies=[Target(protocol='efake', uri='efake:alice')])
+        new_alice = self.make_user('fake:new-alice', cls=Fake)
+        Fake.fetchable['fake:new-alice'] = {
+            'objectType': 'person',
+            'id': 'fake:new-alice',
+            'alsoKnownAs': ['other:eve'],
+        }
+        carol = self.make_user('efake:carol', cls=ExplicitFake)
+        carol_follower = Follower.get_or_create(to=alice, from_=carol)
+
+        _, code = OtherFake.receive_as1({
+            'objectType': 'activity',
+            'verb': 'move',
+            'id': 'other:move',
+            'actor': 'other:alice',
+            'object': 'other:alice',
+            'target': 'fake:new-alice',
+        })
+        self.assertEqual(299, code)
+
+        self.assertEqual(['fake:new-alice'], Fake.fetched)
+        new_alice = new_alice.key.get()
+        self.assertEqual([], new_alice.enabled_protocols)
+        self.assertEqual([], new_alice.copies)
+        self.assertEqual(alice.key, carol_follower.key.get().to)
+
+        alice = alice.key.get()
+        self.assertEqual(['efake'], alice.enabled_protocols)
+        self.assertEqual([Target(protocol='efake', uri='efake:alice')], alice.copies)
+
+    def test_move_target_fetch_fails(self):
+        alice = self.make_user('other:alice', cls=OtherFake, obj_id='other:alice')
+        self.make_user('fake:new-alice', cls=Fake)
+
+        _, code = OtherFake.receive_as1({
+            'objectType': 'activity',
+            'verb': 'move',
+            'id': 'other:move',
+            'actor': 'other:alice',
+            'object': 'other:alice',
+            'target': 'fake:new-alice',
+        })
+        self.assertEqual(299, code)
+        self.assertEqual(['fake:new-alice'], Fake.fetched)
 
     def test_move_no_target(self):
         """Test Move activity without target fails."""
