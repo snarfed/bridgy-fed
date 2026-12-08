@@ -1330,6 +1330,36 @@ class ATProtoFirehoseHandleTest(ATProtoTestCase):
                          authed_as='did:plc:user', received_at='1900-02-04')
         self.assertEqual(1, mock_create_task.call_count)
 
+    def test_standard_site_document_with_bskyPostRef_in_other_repo(self, mock_create_task):
+        post_uri = 'at://did:plc:user/app.bsky.feed.post/abc123'
+        self.store_object(id='did:plc:eve', raw={**DID_DOC, 'id': 'did:plc:eve'})
+        post_key = Object(id=post_uri, bsky=POST_BSKY).put()
+
+        doc = {
+            '$type': 'site.standard.document',
+            'site': 'https://example.com',
+            'path': '/post',
+            'title': 'My Article',
+            'publishedAt': '2022-01-02T03:04:05.000Z',
+            'bskyPostRef': {
+                'uri': post_uri,
+                'cid': 'sydddddd',
+            },
+        }
+        events.put(Event(repo='did:plc:eve', action='create', seq=789,
+                         path='site.standard.document/tid', record=doc,
+                         time='1900-02-04'))
+
+        handle(limit=1)
+
+        # only the normal document receive task, no delete task
+        self.assert_task(mock_create_task, 'receive',
+                         id='at://did:plc:eve/site.standard.document/tid',
+                         bsky=doc, source_protocol='atproto',
+                         authed_as='did:plc:eve', received_at='1900-02-04')
+        self.assertEqual(1, mock_create_task.call_count)
+        self.assertEqual([], post_key.get().copies)
+
     def test_standard_site_document_no_bskyPostRef(self, mock_create_task):
         doc = {
             '$type': 'site.standard.document',

@@ -594,6 +594,10 @@ def _handle_standard_site_document(event):
     if not (post_uri := event.record.get('bskyPostRef', {}).get('uri')):
         return
 
+    if parse_at_uri(post_uri)[0] != event.repo:
+        logger.warning(f"Ignoring bskyPostRef {post_uri} , it's not in {event.repo}")
+        return
+
     # if the post already exists in the datastore, and isn't linked to a document,
     # that's a (mediocre) heuristic that we bridged it
     if existing := ATProto.load(post_uri, remote=False):
