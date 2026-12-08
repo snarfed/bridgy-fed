@@ -644,7 +644,8 @@ class ActivityPub(User, Protocol):
 
         If the fetched AS2 object's ``id`` is different from ``obj.key.id``, this
         method defaults to overwriting ``obj.key.id`` with the fetched id! You can
-        disable that with ``use_fetched_id=False``.
+        disable that with ``use_fetched_id=False``. If the fetched id is on a
+        different domain than ``obj.key.id``, rejects the object and returns False.
 
         Includes an HTTP Signature with the request.
 
@@ -664,7 +665,8 @@ class ActivityPub(User, Protocol):
           obj (models.Object): with the id to fetch. Fills data into the as2
             property.
           use_fetched_id (bool): whether to override ``obj``'s key id with the
-            returned object's id if it differs. Defaults to False.
+            returned object's id if it differs, but it's on the same domain.
+            Defaults to False.
           kwargs: ignored
 
         Returns:
@@ -692,11 +694,17 @@ class ActivityPub(User, Protocol):
 
             resp, obj.as2 = cls._get(url, **kwargs)
             if obj.as2:
-                # accept an object with a different id *if* it's from the same origin
-                if (use_fetched_id
-                        and (got_id := obj.as2.get('id'))
-                        and got_id != url
-                        and domain_from_link(got_id) == domain_from_link(url)):
+                # only accept an object with a different id if it's from the same
+                # origin as the id we requested, even after redirects or a
+                # rel-alternate link. otherwise one server could serve objects with
+                # another server's ids.
+                got_id = obj.as2.get('id')
+                if got_id and domain_from_link(got_id) != domain_from_link(id):
+                    logger.warning(f"Rejecting {url} : its id {got_id} is on a different domain than {id}")
+                    obj.as2 = None
+                    return False
+
+                if use_fetched_id and got_id and got_id != url:
                     logger.info(f'overriding fetched id {url} with returned id {got_id}')
                     obj.key = Object(id=got_id).key
                 return True

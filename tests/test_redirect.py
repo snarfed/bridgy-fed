@@ -172,12 +172,14 @@ class RedirectTest(testutil.TestCase):
 
     @patch.object(util.session, 'get')
     def test_as2_fetch_post(self, mock_get):
-        mock_get.return_value = TOOT_AS2  # from Protocol.for_id
+        toot = {**TOOT_AS2_DATA, 'id': 'https://user.com/repost'}
+        mock_get.return_value = requests_response(  # from Protocol.for_id
+            toot, content_type=as2.CONTENT_TYPE)
 
         resp = self.client.get('/r/https://user.com/repost',
                                headers={'Accept': as2.CONTENT_TYPE_LD_PROFILE})
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
-        self.assert_equals(TOOT_AS2_DATA, resp.json)
+        self.assert_equals(toot, resp.json)
         self.assertEqual('Accept', resp.headers['Vary'])
 
     @patch.object(util.session, 'get', side_effect=[

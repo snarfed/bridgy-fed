@@ -1856,6 +1856,43 @@ class IntegrationTests(TestCase):
         self.assertEqual([], charlie.copies)
         self.assertEqual([], Object.get_by_id('https://inst/charlie/post').copies)
 
+    @patch.object(util.session, 'get', return_value=requests_response({
+        '@context': 'https://www.w3.org/ns/activitystreams',
+        'type': 'Note',
+        'id': 'https://other/bob/post',
+        'attributedTo': 'https://other/bob',
+        'content': 'not really bob',
+        'to': ['https://www.w3.org/ns/activitystreams#Public'],
+    }, content_type=as2.CONTENT_TYPE))
+    def test_activitypub_create_object_fetch_returns_other_domain_id(self, mock_get):
+        """AP Create of an id-only object whose fetch returns another domain's id.
+
+        Alice shouldn't be able to make her post a copy of Bob's.
+
+        ActivityPub user @alice@inst , https://inst/alice , bridged to did:plc:alice
+        Bob's post is https://other/bob/post
+        """
+        self.make_ap_user('https://inst/alice', 'did:plc:alice')
+        self.store_object(id='https://other/bob/post', source_protocol='activitypub',
+                          as2={
+            'type': 'Note',
+            'id': 'https://other/bob/post',
+            'attributedTo': 'https://other/bob',
+            'content': 'the real post',
+        })
+
+        self._deliver({
+            'type': 'Create',
+            'id': 'https://inst/alice/create',
+            'actor': 'https://inst/alice',
+            'object': 'https://inst/alice/post',
+            'to': ['https://www.w3.org/ns/activitystreams#Public'],
+        })
+
+        repo = self.storage.load_repo('did:plc:alice')
+        self.assertNotIn('app.bsky.feed.post', repo.get_contents())
+        self.assertEqual([], Object.get_by_id('https://other/bob/post').copies)
+
     @patch.object(util.session, 'post', return_value=BSKY_SEND_MESSAGE_RESP)
     @patch.object(util.session, 'get', side_effect=[
         requests_response(DID_DOC),  # alice DID

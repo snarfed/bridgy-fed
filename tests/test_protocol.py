@@ -171,7 +171,7 @@ class ProtocolTest(TestCase):
 
     @patch.object(util.session, 'get')
     def test_for_id_activitypub_fetch(self, mock_get):
-        mock_get.return_value = self.as2_resp(ACTOR)
+        mock_get.return_value = self.as2_resp({**ACTOR, 'id': 'http://ap.org/actor'})
         self.assertEqual(ActivityPub, Protocol.for_id('http://ap.org/actor'))
         self.assertIn(self.as2_req('http://ap.org/actor'), mock_get.mock_calls)
 

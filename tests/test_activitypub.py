@@ -3713,6 +3713,7 @@ class ActivityPubTest(TestCase):
     def test_migrate_out(self, _, mock_get, mock_post):
         mock_get.return_value = self.as2_resp({
             **ACTOR,
+            'id': 'http://in.st/to',
             'alsoKnownAs': ['http://localhost/user.com'],
         })
         mock_post.return_value = requests_response()
@@ -3750,13 +3751,14 @@ class ActivityPubTest(TestCase):
             ActivityPub.migrate_out(eve, 'https://in.st/eve')
 
     def test_migrate_out_no_alias_in_to_actor(self, _, mock_get, __):
-        mock_get.return_value = self.as2_resp(ACTOR)
+        mock_get.return_value = self.as2_resp({**ACTOR, 'id': 'http://in.st/to'})
 
         with self.assertRaises(NeedsAlias):
             ActivityPub.migrate_out(self.user, 'http://in.st/to')
 
         mock_get.return_value = self.as2_resp({
             **ACTOR,
+            'id': 'http://in.st/to',
             'alsoKnownAs': ['oth', 'er'],
         })
 
@@ -3766,6 +3768,7 @@ class ActivityPubTest(TestCase):
     def test_check_can_migrate_out(self, _, mock_get, mock_post):
         mock_get.return_value = self.as2_resp({
             **ACTOR,
+            'id': 'http://in.st/to',
             'alsoKnownAs': ['http://localhost/user.com'],
         })
 
@@ -3773,7 +3776,7 @@ class ActivityPubTest(TestCase):
         ActivityPub.check_can_migrate_out(self.user, 'http://in.st/to')
 
     def test_check_can_migrate_out_no_alias_in_to_actor(self, _, mock_get, __):
-        mock_get.return_value = self.as2_resp(ACTOR)
+        mock_get.return_value = self.as2_resp({**ACTOR, 'id': 'http://in.st/to'})
 
         self.user.enabled_protocols = ['activitypub']
         with self.assertRaises(NeedsAlias):
@@ -3781,6 +3784,7 @@ class ActivityPubTest(TestCase):
 
         mock_get.return_value = self.as2_resp({
             **ACTOR,
+            'id': 'http://in.st/to',
             'alsoKnownAs': ['oth', 'er'],
         })
 
@@ -4876,13 +4880,35 @@ class ActivityPubUtilsTest(TestCase):
         mock_get.return_value = self.as2_resp({'id': 'http://new/123'})
 
         obj = Object(id='http://orig/123')
-        self.assertTrue(ActivityPub.fetch(obj))
-        self.assertEqual({'id': 'http://new/123'}, obj.as2)
+        self.assertFalse(ActivityPub.fetch(obj))
+        self.assertIsNone(obj.as2)
         self.assertEqual('http://orig/123', obj.key.id())
 
         mock_get.assert_has_calls((
             self.as2_req('http://orig/123'),
         ))
+
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response(status=302, redirected_url='http://new/123',
+                          headers={'Location': 'http://new/123'}),
+        requests_response({'id': 'http://new/123'},
+                          content_type=as2.CONTENT_TYPE),
+    ])
+    def test_fetch_redirects_to_different_domain(self, mock_get):
+        obj = Object(id='http://orig/123')
+        self.assertFalse(ActivityPub.fetch(obj))
+        self.assertIsNone(obj.as2)
+        self.assertEqual('http://orig/123', obj.key.id())
+
+    @patch.object(util.session, 'get', side_effect=[
+        HTML_WITH_AS2,
+        requests_response({'id': 'http://new/123'},
+                          content_type=as2.CONTENT_TYPE),
+    ])
+    def test_fetch_via_html_returns_id_on_different_domain(self, mock_get):
+        obj = Object(id='http://orig')
+        self.assertFalse(ActivityPub.fetch(obj))
+        self.assertIsNone(obj.as2)
 
     @patch.object(util.session, 'get')
     def test_fetch_only_html(self, mock_get):
@@ -4944,7 +4970,7 @@ class ActivityPubUtilsTest(TestCase):
         }
         mock_get.return_value = self.as2_resp(event_article)
 
-        obj = Object(id='http://orig')
+        obj = Object(id='http://foo/bar')
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual(event_article, obj.as2)
 
@@ -4957,12 +4983,12 @@ class ActivityPubUtilsTest(TestCase):
         featured = {'items': ['bar']}
         mock_get.side_effect = [self.as2_resp(actor), self.as2_resp(featured)]
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual({**actor, 'featured': featured}, obj.as2)
 
         mock_get.assert_has_calls((
-            self.as2_req('http://orig'),
+            self.as2_req(ACTOR['id']),
             self.as2_req('http://feat/ured', headers=as2.CONNEG_HEADERS),
         ))
 
@@ -4983,7 +5009,7 @@ class ActivityPubUtilsTest(TestCase):
             }),
         ]
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual({
             **actor,
@@ -5010,7 +5036,7 @@ class ActivityPubUtilsTest(TestCase):
             }),
         ]
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual({
             **actor,
@@ -5022,7 +5048,7 @@ class ActivityPubUtilsTest(TestCase):
         }, obj.as2)
 
         mock_get.assert_has_calls((
-            self.as2_req('http://orig'),
+            self.as2_req(ACTOR['id']),
             self.as2_req('http://feat/ured?page=1', headers=as2.CONNEG_HEADERS),
         ))
 
@@ -5045,7 +5071,7 @@ class ActivityPubUtilsTest(TestCase):
             }),
         ]
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual({
             **actor,
@@ -5058,7 +5084,7 @@ class ActivityPubUtilsTest(TestCase):
         }, obj.as2)
 
         mock_get.assert_has_calls((
-            self.as2_req('http://orig'),
+            self.as2_req(ACTOR['id']),
             self.as2_req('http://feat/ured', headers=as2.CONNEG_HEADERS),
             self.as2_req('http://feat/ured?page=1', headers=as2.CONNEG_HEADERS),
         ))
@@ -5077,7 +5103,7 @@ class ActivityPubUtilsTest(TestCase):
             requests_response(status=404),
         ]
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual(actor, obj.as2)
 
@@ -5089,13 +5115,13 @@ class ActivityPubUtilsTest(TestCase):
         }
         mock_get.return_value = self.as2_resp(actor)
 
-        obj = Object(id='http://orig')
+        obj = Object(id=ACTOR['id'])
         self.assertTrue(ActivityPub.fetch(obj))
         self.assertEqual(actor, obj.as2)
 
         mock_get.assert_called_once()
         mock_get.assert_has_calls((
-            self.as2_req('http://orig'),
+            self.as2_req(ACTOR['id']),
         ))
 
     def test_convert(self):
@@ -6131,7 +6157,7 @@ class ActivityPubUtilsTest(TestCase):
 
     @patch.object(util.session, 'get')
     def test_target_for_object_fetch(self, mock_get):
-        mock_get.return_value = self.as2_resp(ACTOR)
+        mock_get.return_value = self.as2_resp({**ACTOR, 'id': 'http://the/author'})
 
         obj = Object(as2={
             **NOTE_OBJECT,
