@@ -27,7 +27,7 @@ from webutil.appengine_info import DEBUG
 from webutil.flask_util import bool_param, cloud_tasks_only
 from webutil.models import MAX_ENTITY_SIZE
 from webutil import util
-from webutil.util import json_dumps, json_loads
+from webutil.util import domain_from_link, is_web, json_dumps, json_loads
 import werkzeug.exceptions
 from werkzeug.exceptions import BadGateway, BadRequest, HTTPException
 
@@ -202,7 +202,7 @@ class Protocol:
           hostname domain is not a subdomain of ``brid.gy`` or isn't a known
           protocol
         """
-        if not (domain := util.domain_from_link(domain_or_url, minimize=False)):
+        if not (domain := domain_from_link(domain_or_url, minimize=False)):
             return
 
         if domain == PRIMARY_DOMAIN or domain in LOCAL_DOMAINS:
@@ -416,10 +416,10 @@ class Protocol:
         Returns:
           (str domain, bool remote) or None
         """
-        domain = util.domain_from_link(id)
+        domain = domain_from_link(id)
         if domain in PROTOCOL_DOMAINS:
             return id
-        elif remote and util.is_web(id):
+        elif remote and is_web(id):
             return domain
 
     # normalize so that for_id(id) and for_id(id, remote=True) share a cache key
@@ -452,7 +452,7 @@ class Protocol:
         if not id:
             return None
 
-        if util.is_web(id):
+        if is_web(id):
             # step 1: check for our per-protocol subdomains
             try:
                 parsed = urlparse(id)
@@ -1629,6 +1629,20 @@ class Protocol:
             logger.debug('Fetching inner object')
             inner_obj = inner_cls.load(inner_obj_id, raise_=False,
                                        remote=(obj.type in ('post', 'update')))
+
+            # the loaded object's own id has to match the id it's stored under,
+            # or at least be on the same domain. otherwise its id would replace
+            # inner_obj_id below, and we'd act on an object the actor isn't
+            # allowed to write, eg add our copy of it to another user's post.
+            if inner_obj and inner_obj.as1:
+                key_id = inner_obj.key.id()
+                as1_id = inner_obj.as1.get('id')
+                if (as1_id and as1_id != key_id
+                        and not (is_web(as1_id) and is_web(key_id)
+                                 and domain_from_link(as1_id) ==
+                                     domain_from_link(key_id))):
+                    error(f"Loaded {inner_obj_id} as {key_id}, but its id is {as1_id}")
+
             if obj.type in ('post', 'update'):
                 crud_obj = inner_obj
             if inner_obj and inner_obj.as1:
@@ -2425,16 +2439,16 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
         # maps Target to Object or None
         targets = {}
         source_domains = [
-            util.domain_from_link(url) for url in
+            domain_from_link(url) for url in
             (obj.as1.get('id'), obj.as1.get('url'), as1.get_owner(obj.as1))
-            if util.is_web(url)
+            if is_web(url)
         ]
         for url in sorted(util.dedupe_urls(
                 candidates.keys(),
                 # preserve our PDS URL without trailing slash in path
                 # https://atproto.com/specs/did#did-documents
                 trailing_slash=False)):
-            if util.is_web(url) and util.domain_from_link(url) in source_domains:
+            if is_web(url) and domain_from_link(url) in source_domains:
                 logger.info(f'Skipping same-domain target {url}')
                 continue
             elif from_user.is_blocking(url):
