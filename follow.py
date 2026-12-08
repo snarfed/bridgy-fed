@@ -202,6 +202,8 @@ class UnfollowCallback(indieauth.Callback):
         follower = Follower.get_by_id(state)
         if not follower:
             error(f'Bad state {state}')
+        elif follower.from_ not in (user.key, Web(id=domain).key):
+            error(f"{domain} isn't the follower in {state}")
 
         followee_id = follower.to.id()
         followee = follower.to.get()

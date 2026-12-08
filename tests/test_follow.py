@@ -62,10 +62,10 @@ UNDO_FOLLOW = {
 del UNDO_FOLLOW['object']['id']
 
 
-def store_indieauth_state(state):
-    """Stores an in-progress IndieAuth flow for alice.com, returns its state param."""
+def store_indieauth_state(state, me='https://alice.com'):
+    """Stores an in-progress IndieAuth flow, returns its state param."""
     return PkceCode(id='my_state', verifier='my_verifier', challenge='my_challenge',
-                    auth_endpoint='http://auth/endpoint', me='https://alice.com',
+                    auth_endpoint='http://auth/endpoint', me=me,
                     state=state).put().id()
 
 
@@ -792,6 +792,22 @@ class UnfollowTest(TestCase):
         self.assertEqual(['Unfollowed <a href="https://ba.r/id">ba.r/id</a>.'],
                          get_flashed_messages())
         self.assertEqual('inactive', self.follower.key.get().status)
+        # just the IndieAuth token exchange, no Undo delivered
+        self.assertEqual(1, mock_post.call_count)
+
+    def test_callback_other_users_follower(self, mock_get, mock_post):
+        self.make_user('eve.com', cls=Web, enabled_protocols=['activitypub'])
+
+        # oauth-dropins indieauth https://eve.com fetch for user json
+        mock_get.return_value = requests_response('')
+        mock_post.return_value = requests_response('me=https://eve.com')
+
+        state = store_indieauth_state(str(self.follower.key.id()),
+                                      me='https://eve.com')
+        resp = self.client.get(f'/unfollow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
+        self.assertEqual(400, resp.status_code)
+        self.assertEqual('active', self.follower.key.get().status)
         # just the IndieAuth token exchange, no Undo delivered
         self.assertEqual(1, mock_post.call_count)
 
