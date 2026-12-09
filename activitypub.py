@@ -1420,6 +1420,11 @@ def signed_request(fn, url, data=None, headers=None, from_user=None,
     support. cavage is supported nearly everywhere today, and only ~1% of the signed
     requests we receive use RFC 9421, as of 2026-12. Mastodon 4.7 does the same.
 
+    Also, and worse, as of Dec 2026, Sharkey doesn't support RFC 9421, so when it
+    receives an authorized fetch with an RFC 9421 sig, it returns HTTP 200 with an
+    empty object response (!). Not good, and not really easy/feasible to detect.
+    https://activitypub.software/TransFem-org/Sharkey/-/work_items/1324
+
     We remember in memcache which version each host accepted when it rejected the
     first one, and sign with that version first for that host. We still knock
     twice, the cache only sets the order.
