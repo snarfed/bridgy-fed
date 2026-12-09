@@ -1127,6 +1127,45 @@ class NostrTest(TestCase):
         self.assertIsNone(Nostr.target_for(Object(nostr=NOTE_NOSTR)))
 
     @patch('secrets.token_urlsafe', return_value='towkin')
+    def test_reload_profile_skips_other_pubkey(self, _):
+        other = self.make_profile(pubkey=PUBKEY_2, privkey=NSEC_URI_2, nip05=None)
+        profile = id_and_sign({
+            'kind': KIND_PROFILE,
+            'pubkey': PUBKEY,
+            'content': json_dumps({'name': 'Alice'}),
+        }, privkey=NSEC_URI)
+
+        FakeConnection.to_receive = [
+            ['EVENT', 'towkin', other],
+            ['EVENT', 'towkin', profile],
+            ['EOSE', 'towkin'],
+        ]
+
+        user = Nostr(id=PUBKEY_URI)
+        user.reload_profile()
+        self.assertEqual(profile, user.obj_key.get().nostr)
+        self.assertIsNone(Object.get_by_id('nostr:' + other['id']))
+
+    @patch('secrets.token_urlsafe', return_value='towkin')
+    def test_reload_profile_skips_bad_signature(self, _):
+        profile = id_and_sign({
+            'kind': KIND_PROFILE,
+            'pubkey': PUBKEY,
+            'content': json_dumps({'name': 'Alice'}),
+        }, privkey=NSEC_URI)
+        profile['content'] = json_dumps({'name': 'Eve'})
+
+        FakeConnection.to_receive = [
+            ['EVENT', 'towkin', profile],
+            ['EOSE', 'towkin'],
+        ]
+
+        user = Nostr(id=PUBKEY_URI)
+        user.reload_profile()
+        self.assertIsNone(user.obj_key)
+        self.assertIsNone(Object.get_by_id('nostr:' + profile['id']))
+
+    @patch('secrets.token_urlsafe', return_value='towkin')
     def test_reload_profile_no_nip05(self, _):
         profile = id_and_sign({
             'kind': KIND_PROFILE,

@@ -440,6 +440,12 @@ class Nostr(User, Protocol):
 
         profile = relays = None
         for event in events:
+            # query verifies signatures, but the relay could still send events
+            # signed by other users
+            if event.get('pubkey') != self.hex_pubkey():
+                logger.warning(f"Ignoring event {event.get('id')} , its pubkey {event.get('pubkey')} isn't {self.hex_pubkey()}")
+                continue
+
             kind = event.get('kind')
             if kind == KIND_PROFILE and not profile:
                 profile = Object.get_or_create('nostr:' + event['id'], nostr=event,
