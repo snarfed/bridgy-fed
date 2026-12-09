@@ -204,6 +204,22 @@ cast_add_body { text: "hello world" }
         mock_stub.return_value.GetUserDataByFid.assert_called_once_with(
             FidRequest(fid=123))
 
+    def test_load_cast_returns_other_cast(self, mock_stub):
+        mock_stub.return_value.GetCast.return_value = message("""
+type: MESSAGE_TYPE_CAST_ADD
+cast_add_body { text: "not the one you asked for" }
+""", fid=456)
+
+        self.assertIsNone(Farcaster.load('farcaster://123/0xabcd'))
+        self.assertIsNone(Object.get_by_id('farcaster://123/0xabcd'))
+
+    def test_load_user_data_other_fid(self, mock_stub):
+        mock_stub.return_value.GetUserDataByFid.return_value = MessagesResponse(
+            messages=[user_data_message(456, 'USER_DATA_TYPE_USERNAME', 'eve')])
+
+        self.assertIsNone(Farcaster.load('farcaster://123'))
+        self.assertIsNone(Object.get_by_id('farcaster://123'))
+
     def test_fetch_user_data_empty(self, mock_stub):
         mock_stub.return_value.GetUserDataByFid.return_value = \
             MessagesResponse(messages=[])

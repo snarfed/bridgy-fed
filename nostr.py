@@ -478,6 +478,12 @@ class Nostr(User, Protocol):
         raise NotImplementedError()
 
     @classmethod
+    def native_id(cls, obj):
+        """Returns the fetched event's id as a ``nostr:`` URI."""
+        if obj.nostr and (id := obj.nostr.get('id')):
+            return 'nostr:' + id
+
+    @classmethod
     def fetch(cls, obj, **kwargs):
         """Fetches a Nostr event from a relay.
 

@@ -3694,28 +3694,6 @@ class ProtocolReceiveTest(TestCase):
         self.assert_object('fake:post', our_as1=post, type='note')
         self.assertIsNone(Object.get_by_id('fake:update'))
 
-    def test_update_post_fetch_object_with_different_id(self):
-        Fake.fetchable['fake:post'] = {
-            'id': 'fake:other-post',
-            'objectType': 'note',
-            'author': 'fake:user',
-        }
-        self.store_object(id='fake:post', source_protocol='fake')
-
-        update = {
-            'id': 'fake:update',
-            'objectType': 'activity',
-            'verb': 'update',
-            'actor': 'fake:user',
-            'object': 'fake:post',
-        }
-        _, code = Fake.receive_as1(update)
-        self.assertEqual(299, code)
-
-        self.assertEqual(['fake:post'], Fake.fetched)
-        self.assertIsNone(Object.get_by_id('fake:other-post'))
-        self.assertEqual([], OtherFake.sent)
-
     def test_post_fetch_object_owned_by_other_user(self):
         self.make_user('fake:bob', cls=Fake)
         Fake.fetchable['fake:post'] = {
@@ -3756,26 +3734,6 @@ class ProtocolReceiveTest(TestCase):
         }
         _, code = Fake.receive_as1(update)
         self.assertEqual(403, code)
-        self.assertEqual([], OtherFake.sent)
-
-    def test_share_object_with_different_domain_id(self):
-        Fake.fetchable['https://inst/post'] = {
-            'id': 'https://other/post',
-            'objectType': 'note',
-            'author': 'https://other/bob',
-        }
-        self.store_object(id='https://inst/post', source_protocol='fake',
-                          our_as1=Fake.fetchable['https://inst/post'])
-
-        share = {
-            'id': 'fake:share',
-            'objectType': 'activity',
-            'verb': 'share',
-            'actor': 'fake:user',
-            'object': 'https://inst/post',
-        }
-        _, code = Fake.receive_as1(share)
-        self.assertEqual(299, code)
         self.assertEqual([], OtherFake.sent)
 
     def test_update_post_fetch_object_fails(self):

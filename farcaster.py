@@ -23,6 +23,7 @@ from granary.farcaster import (
 from granary.generated.farcaster.message_pb2 import (
     CastId,
     Message,
+    MESSAGE_TYPE_CAST_ADD,
     MESSAGE_TYPE_USER_DATA_ADD,
 )
 from granary.generated.farcaster.request_response_pb2 import (
@@ -216,6 +217,15 @@ class Farcaster(User, Protocol):
         """
         if cls.owns_id(obj.key.id()) is not False:
             return cls.DEFAULT_TARGET
+
+    @classmethod
+    def native_id(cls, obj):
+        """Returns an object's native ``farcaster://`` id."""
+        if obj.farcaster:
+            msg = Message.FromString(obj.farcaster[0])
+            hash = (None if msg.data != MESSAGE_TYPE_USER_DATA_ADD
+                    else msg.hash.hex())
+            return granary.farcaster.uri(msg.data.fid, hash=hash)
 
     @classmethod
     def fetch(cls, obj, **kwargs):

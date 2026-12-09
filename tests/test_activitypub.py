@@ -4903,30 +4903,25 @@ class ActivityPubUtilsTest(TestCase):
         requests_response({'id': 'http://new/123'}, content_type=as2.CONTENT_TYPE),
         requests_response({'id': 'http://other/456'}, content_type=as2.CONTENT_TYPE),
     ])
-    def test_fetch_different_domain_refetch_returns_different_id(self, mock_get):
-        obj = Object(id='http://orig/123')
-        self.assertFalse(ActivityPub.fetch(obj))
-        self.assertIsNone(obj.as2)
-        self.assertEqual('http://orig/123', obj.key.id())
+    def test_load_different_domain_refetch_returns_different_id(self, mock_get):
+        self.assertIsNone(ActivityPub.load('http://orig/123'))
+        self.assertIsNone(Object.get_by_id('http://orig/123'))
+        self.assertIsNone(Object.get_by_id('http://new/123'))
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response({'id': 'at://did:plc:eve/app.bsky.feed.post/123'},
                           content_type=as2.CONTENT_TYPE),
     ])
-    def test_fetch_returns_non_url_id(self, mock_get):
-        obj = Object(id='http://orig/123')
-        self.assertFalse(ActivityPub.fetch(obj))
-        self.assertIsNone(obj.as2)
-        self.assertEqual('http://orig/123', obj.key.id())
+    def test_load_returns_non_url_id(self, mock_get):
+        self.assertIsNone(ActivityPub.load('http://orig/123'))
+        self.assertIsNone(Object.get_by_id('http://orig/123'))
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response({'id': 'http://new/123'}, content_type=as2.CONTENT_TYPE),
     ])
-    def test_fetch_different_domain_use_fetched_id_false(self, mock_get):
-        obj = Object(id='http://orig/123')
-        self.assertFalse(ActivityPub.fetch(obj, use_fetched_id=False))
-        self.assertIsNone(obj.as2)
-        self.assertEqual('http://orig/123', obj.key.id())
+    def test_load_different_domain_use_fetched_id_false(self, mock_get):
+        self.assertIsNone(ActivityPub.load('http://orig/123', use_fetched_id=False))
+        self.assertIsNone(Object.get_by_id('http://orig/123'))
         self.assertEqual(1, mock_get.call_count)
 
     @patch.object(util.session, 'get', side_effect=[

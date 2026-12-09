@@ -41,6 +41,7 @@ from common import (
 )
 import domains
 from domains import (
+    BLOG_REDIRECT_DOMAINS,
     DOMAIN_RE,
     DOMAINS,
     host_url,
@@ -565,6 +566,22 @@ class Web(User, Protocol):
             id = f'https://{id}/'
 
         return super().load(id, **kwargs)
+
+    @classmethod
+    def native_id(cls, obj):
+        """Returns the fetched page's final URL, after redirects.
+
+        Our protocol bot users' internal blog redirects, eg
+        ``bsky.brid.gy/internal/snarfed.org/post`` to ``snarfed.org/post``, keep
+        the original id. :meth:`models.Object.as1` does the same thing.
+        """
+        if (obj.mf2 and Protocol.for_bridgy_subdomain(obj.key.id())
+                and util.domain_or_parent_in(obj.mf2.get('url'),
+                                             BLOG_REDIRECT_DOMAINS)):
+            return obj.key.id()
+
+        if obj.mf2:
+            return obj.mf2.get('url')
 
     @classmethod
     def fetch(cls, obj, gateway=False, check_backlink=False, internal=False,

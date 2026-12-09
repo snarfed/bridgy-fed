@@ -736,6 +736,23 @@ class Protocol:
         raise NotImplementedError()
 
     @classmethod
+    def native_id(cls, obj):
+        """Returns an object's native id, from its native data property.
+
+        :meth:`load` uses this to check that :meth:`fetch` returned the object
+        we asked for. Defaults to None, which skips that check.
+
+        To be implemented by subclasses.
+
+        Args:
+          obj (models.Object)
+
+        Returns:
+          str or None:
+        """
+        return None
+
+    @classmethod
     def convert(cls, obj, from_user=None, **kwargs):
         """Converts an :class:`Object` to this protocol's data format.
 
@@ -1630,24 +1647,9 @@ class Protocol:
             inner_obj = inner_cls.load(inner_obj_id, raise_=False,
                                        remote=(obj.type in ('post', 'update')))
 
-            # the loaded object's own id has to match the id it's stored under,
-            # or at least be on the same domain. otherwise its id would replace
-            # inner_obj_id below, and we'd act on an object the actor isn't
-            # allowed to write, eg add our copy of it to another user's post.
-            #
-            # also see the similar check in ActivityPub.fetch._fetch
-            if inner_obj and inner_obj.as1:
-                key_id = inner_obj.key.id()
-                as1_id = inner_obj.as1.get('id')
-                if (as1_id and as1_id != key_id
-                        and not (is_web(as1_id) and is_web(key_id)
-                                 and domain_from_link(as1_id) ==
-                                     domain_from_link(key_id))):
-                    error(f"Loaded {inner_obj_id} as {key_id}, but its id is {as1_id}")
-
-                # only the object's owner can create or update it
-                if obj.type in ('post', 'update'):
-                    inner_obj.check_owner(authed_as)
+            # only the object's owner can create or update it
+            if inner_obj and inner_obj.as1 and obj.type in ('post', 'update'):
+                inner_obj.check_owner(authed_as)
 
             if obj.type in ('post', 'update'):
                 crud_obj = inner_obj
@@ -2569,6 +2571,18 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
             obj.our_as1 = orig_our_as1
             return None
         elif csv and not obj.is_csv:
+            return None
+
+        # the fetched data has to be the object we asked for, or at least on the
+        # same domain. otherwise one server could serve objects with another
+        # server's ids.
+        key_id = obj.key.id()
+        native_id = cls.native_id(obj)
+        if (native_id and native_id != key_id
+                and not (is_web(native_id) and is_web(key_id)
+                         and domain_from_link(native_id) == domain_from_link(key_id))):
+            logger.warning(f"Rejecting {key_id} : its fetched data's id is {native_id}")
+            obj.our_as1 = orig_our_as1
             return None
 
         # https://stackoverflow.com/a/3042250/186123

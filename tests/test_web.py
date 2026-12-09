@@ -3857,6 +3857,21 @@ class WebUtilTest(TestCase):
         self.assert_equals({**REPOST_MF2, 'url': 'http://new/url'}, obj.mf2)
         self.assertIsNone(Object.get_by_id('http://new/url'))
 
+    def test_load_redirect_other_domain(self, mock_get, __):
+        mock_get.return_value = requests_response(
+            REPOST_HTML, redirected_url='https://ot.her/url')
+
+        self.assertIsNone(Web.load('https://user.com/post'))
+        self.assertIsNone(Object.get_by_id('https://user.com/post'))
+
+    def test_load_redirect_same_domain(self, mock_get, __):
+        mock_get.return_value = requests_response(
+            REPOST_HTML, redirected_url='https://www.user.com/new')
+
+        obj = Web.load('https://user.com/post')
+        self.assert_equals('https://www.user.com/new', obj.mf2['url'])
+        self.assertEqual(obj, Object.get_by_id('https://user.com/post'))
+
     def test_fetch_error(self, mock_get, __):
         mock_get.return_value = requests_response(REPOST_HTML, status=405)
         with self.assertRaises(BadGateway):

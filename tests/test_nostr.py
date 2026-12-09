@@ -901,6 +901,22 @@ class NostrTest(TestCase):
         ], FakeConnection.sent)
 
     @patch('secrets.token_urlsafe', return_value='towkin')
+    def test_load_returns_different_event(self, _):
+        other = id_and_sign({
+            'kind': KIND_NOTE,
+            'pubkey': PUBKEY_2,
+            'content': 'not the one you asked for',
+            'created_at': NOW_TS,
+        }, privkey=NSEC_URI_2)
+        FakeConnection.to_receive = [
+            ['EVENT', 'towkin', other],
+            ['EOSE', 'towkin'],
+        ]
+
+        self.assertIsNone(Nostr.load(ID_URI))
+        self.assertIsNone(Object.get_by_id(ID_URI))
+
+    @patch('secrets.token_urlsafe', return_value='towkin')
     def test_fetch_not_found(self, _):
         FakeConnection.to_receive = [
             ['EOSE', 'towkin'],

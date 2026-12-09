@@ -625,6 +625,12 @@ class ActivityPub(User, Protocol):
         return super().receive(obj, authed_as=authed_as, **kwargs)
 
     @classmethod
+    def native_id(cls, obj):
+        """Returns the fetched AS2 object's id."""
+        if obj.as2:
+            return obj.as2.get('id')
+
+    @classmethod
     def fetch(cls, obj, use_fetched_id=True, **_):
         """Tries to fetch an AS2 object.
 
@@ -645,9 +651,9 @@ class ActivityPub(User, Protocol):
         If the fetched AS2 object's ``id`` is different from ``obj.key.id``, this
         method defaults to overwriting ``obj.key.id`` with the fetched id! You can
         disable that with ``use_fetched_id=False``. If the fetched id is on a
-        different domain than ``obj.key.id``, refetches it from that id's origin and
-        only accepts it if the refetched object has the same id. If
-        ``use_fetched_id`` is False, rejects it instead and returns False.
+        different domain than ``obj.key.id``, refetches it from that id's origin
+        first. :meth:`protocol.Protocol.load` then checks that the result's id
+        matches, via :meth:`native_id`.
 
         Includes an HTTP Signature with the request.
 
@@ -695,27 +701,21 @@ class ActivityPub(User, Protocol):
 
             resp, obj.as2 = cls._get(url, **kwargs)
             if obj.as2:
+                got_id = obj.as2.get('id')
+                if not (use_fetched_id and util.is_web(got_id)):
+                    return True
+
                 # if the object's id is on a different domain than the id we
                 # requested, even after redirects or a rel-alternate link, refetch
-                # it from its own origin and only accept it if the ids match.
-                # otherwise one server could serve objects with another server's ids.
-                got_id = obj.as2.get('id')
-                if got_id and domain_from_link(got_id) != domain_from_link(id):
-                    if not use_fetched_id or not util.is_web(got_id):
-                        logger.warning(f"Rejecting {url} : its id {got_id} is on a different domain than {id}")
-                        obj.as2 = None
-                        return False
-
+                # it from its own origin. Protocol.load then checks that the
+                # refetched id matches.
+                if domain_from_link(got_id) != domain_from_link(id):
                     logger.info(f'{url} returned id {got_id} on a different domain, refetching from its origin')
                     resp, obj.as2 = cls._get(got_id)
-                    if not obj.as2 or obj.as2.get('id') != got_id:
-                        # also see the similar check in Protocol.receive at
-                        # 'Fetching inner object'
-                        logger.warning(f"Rejecting {got_id} : refetched id {(obj.as2 or {}).get('id')} doesn't match")
-                        obj.as2 = None
+                    if not obj.as2:
                         return False
 
-                if use_fetched_id and got_id and got_id != url:
+                if got_id != url:
                     logger.info(f'overriding fetched id {url} with returned id {got_id}')
                     obj.key = Object(id=got_id).key
                 return True
