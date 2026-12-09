@@ -5561,6 +5561,23 @@ class ProtocolReceiveTest(TestCase):
         self.assertEqual('inactive', follower.key.get().status)
         self.assertEqual([('fake:user:target', stop_as1)], Fake.sent)
 
+    def test_stop_following_author_isnt_actor(self):
+        self.user.obj.our_as1 = {'id': 'fake:user'}
+        self.user.obj.put()
+
+        follower = Follower.get_or_create(to=self.user, from_=self.alice)
+
+        OtherFake.receive_as1({
+            'id': 'other:stop-following',
+            'objectType': 'activity',
+            'verb': 'stop-following',
+            'author': 'other:bob',
+            'actor': 'other:alice',
+            'object': 'fake:user',
+        }, authed_as='other:bob')
+
+        self.assertEqual('active', follower.key.get().status)
+
     def test_stop_following_doesnt_exist(self):
         self.user.obj.our_as1 = {'id': 'fake:user'}
         self.user.obj.put()
