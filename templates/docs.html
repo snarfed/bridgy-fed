@@ -1619,7 +1619,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 
 <p>Here's how we translate <em>user identity</em> between protocols. Specifically, each cell shows how a user in a given column is identified to the protocol in a given row. These identities uniquely identify users, and are intended primarily to be machine readable and usable. (Scroll down for the equivalent table for translating human-meaningful user handles.)</p>
 
-<p>Note that Bridgy Fed generates some of these ids itself behind the scenes, notably AT Protocol <a href="https://atproto.com/specs/did-plc"><code>did:plc</code>s</a>, Nostr <a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids">npub</a></code> public keys</a>, and Farcaster <a href="https://docs.farcaster.xyz/learn/what-is-farcaster/accounts">fids</a>.</p>
+<p>Note that Bridgy Fed generates some of these ids itself behind the scenes, notably AT Protocol <a href="https://atproto.com/specs/did-plc"><code>did:plc</code>s</a>, Nostr <a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids"><code>npub</code> public keys</a>, and Farcaster <a href="https://docs.farcaster.xyz/learn/what-is-farcaster/accounts">fids</a>.</p>
 
 <table>
 <thead>
@@ -1641,7 +1641,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   <td class="done"><code>https://bsky.brid.gy/web/[<a href="https://atproto.com/specs/did">did</a>]</code></td>
   <td class="done">
     <a href="https://github.com/nostr-protocol/nips/blob/master/05.md">NIP-05</a> domain or<br>
-  <code>https://nostr.brid.gy/web/[<a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids">npub</a>]</code>
+  <code>https://nostr.brid.gy/web/nostr:[<a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">hex pubkey</a>]</code>
   </td>
   <td>
     <code>https://fc.brid.gy/web/[<a href="https://docs.farcaster.xyz/learn/what-is-farcaster/accounts">fid</a>]</code>
@@ -1650,10 +1650,10 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 
 <tr>
   <th>ActivityPub <a href="https://www.w3.org/TR/activitypub/#actors">actor</a></th>
-  <td class="done"><code>https://web.brid.gy/ap/[domain]</code></td>
+  <td class="done"><code>https://web.brid.gy/[domain]</code></td>
   <td class="na">-</td>
   <td class="done"><code>https://bsky.brid.gy/ap/[<a href="https://atproto.com/specs/did">did</a>]</code></td>
-  <td class="done"><code>https://nostr.brid.gy/ap/[<a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids">npub</a>]</code></td>
+  <td class="done"><code>https://nostr.brid.gy/ap/nostr:[<a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">hex pubkey</a>]</code></td>
   <td><code>https://fc.brid.gy/ap/[<a href="https://docs.farcaster.xyz/learn/what-is-farcaster/accounts">fid</a>]</code></td>
 </tr>
 
@@ -1777,10 +1777,14 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 <tr>
   <th rowspan="2">Farcaster</th>
   <th class="subhead">basic</th>
-  <td><code>[domain].fcast.id</code></td>
-  <td><code>[username].[instance].fcast.id</code></td>
-  <td><code>[<a href="https://atproto.com/specs/handle">handle</a>].fcast.id</code></td>
-  <td><code>[<a href="https://github.com/nostr-protocol/nips/blob/master/05.md">NIP-05</a> or <a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids">npub</a>].fcast.id</code></td>
+  <td><code>[domain]</code><br>
+(convert <code>.</code> to <code>-</code>)</td>
+  <td><code>[username]-[instance]</code><br>
+(convert <code>.</code> to <code>-</code>)</td>
+  <td><code>[<a href="https://atproto.com/specs/handle">handle</a>]</code><br>
+(convert <code>.</code> to <code>-</code>)</td>
+  <td><code>[<a href="https://github.com/nostr-protocol/nips/blob/master/05.md">NIP-05</a>]</code><br>
+(convert <code>@</code> and <code>.</code> to <code>-</code>)</td>
   <td rowspan="2" class="na">-</td>
 </tr>
 
@@ -1897,10 +1901,10 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 <tr>
   <th>Farcaster</th>
   <th></th>
-  <td><code>me.com</code></td>
-  <td><code>me.instance.com</code></td>
-  <td><code>me.com</code></td>
-  <td><code>me.[domain.]com</code></td>
+  <td><code>me-com</code></td>
+  <td><code>me-instance-com</code></td>
+  <td><code>me-com</code></td>
+  <td><code>me-[domain-]com</code></td>
   <td class="na">-</td>
 </tr>
 
@@ -1990,12 +1994,12 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   </td>
   <td>
     <a class="yes" href="https://nips.nostr.com/21">NIP-21 URI</a><br>
-    <span class="maybe"><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">32 char hex</a></span><br>
+    <span class="maybe"><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">64 char hex</a></span><br>
     <a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids" class="yes"><code>npub</code> or <code>nprofile</code> NIP-19</a>
   </td>
   <td class="yes">
     <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a> lookup +
-    <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#from-client-to-relay-sending-events-and-creating-subscriptions">REQ</a></code> request
+    <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#from-client-to-relay-sending-events-and-creating-subscriptions"><code>REQ</code></a> request
   </td>
 </tr>
 <tr>
@@ -2007,7 +2011,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   </td>
   <td>
     <a class="yes" href="https://nips.nostr.com/21">NIP-21 URI</a><br>
-    <span class="maybe"><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">32 char hex</a></span><br>
+    <span class="maybe"><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">64 char hex</a></span><br>
     <a href="https://github.com/nostr-protocol/nips/blob/master/19.md#bare-keys-and-ids" class="yes"><code>nevent</code> or <code>note</code> NIP-19</a>
   </td>
   <td class="yes"><code><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#from-client-to-relay-sending-events-and-creating-subscriptions">REQ</a></code> request</td>
@@ -2059,6 +2063,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   <th>ActivityPub</th>
   <th>AT Protocol</th>
   <th>Nostr</th>
+  <th>Farcaster</th>
 </tr>
 </thead>
 <tbody>
@@ -2068,29 +2073,33 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   <td class="done"><em>basic</em>: serve <a href="https://webfinger.net/">WebFinger</a> and <a href="https://www.w3.org/TR/activitypub/#actors">AP actor</a> on fed.brid.gy<br>
       <em>enhanced</em>: user's site serves and redirects <a href="https://webfinger.net/">WebFinger</a> to fed.brid.gy
   </td>
-  <td class="done">resolve <a href="https://www.w3.org/TR/did-core/">DID</a>, serve DID document with fed.brid.gy <a href="https://atproto.com/guides/data-repos">PDS</a></td>
-  <td class="done"><a href="https://github.com/nostr-protocol/nips/blob/master/39.md">NIP-39</a> (kind 0) query to BF (or other?) relay</td>
+  <td class="done">resolve <a href="https://www.w3.org/TR/did-core/">DID</a>, serve DID document with atproto.brid.gy <a href="https://atproto.com/guides/data-repos">PDS</a></td>
+  <td class="done">publish profile (<a href="https://github.com/nostr-protocol/nips/blob/master/01.md#kinds">kind 0</a>) and <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a> relay list to BF's default relay, serve <a href="https://github.com/nostr-protocol/nips/blob/master/05.md">NIP-05</a> on <code>*.brid.gy</code></td>
+  <td>not yet: creating accounts and registering signers on-chain isn't implemented</td>
 </tr>
 <tr>
   <th>User discovery outbound</th>
   <td class="done">Fetch home page, parse <code><a href="https://microformats.org/wiki/h-card">h-card</a></code></td>
   <td class="done">look up <a href="https://webfinger.net/">WebFinger</a>, fetch <a href="https://www.w3.org/TR/activitypub/#actors">AP actor</a></td>
-  <td class="done">resolve <a href="https://www.w3.org/TR/did-core/">DID</a>, subscribe to <a href="https://atproto.com/guides/data-repos">PDS</a> repo, extract profile object?</td>
-  <td class="done">discover user's relays with <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a>, query <a href="https://github.com/nostr-protocol/nips/blob/master/39.md">NIP-39</a> to get profile</td>
+  <td class="done">resolve <a href="https://www.w3.org/TR/did-core/">DID</a>, fetch profile record from <a href="https://atproto.com/guides/data-repos">PDS</a> with <a href="https://github.com/snarfed/atproto/blob/main/lexicons/com/atproto/repo/getRecord.json"><code>getRecord</code></a></td>
+  <td class="done">discover user's relays with <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a>, query their write relay for profile (<a href="https://github.com/nostr-protocol/nips/blob/master/01.md#kinds">kind 0</a>), check <a href="https://github.com/nostr-protocol/nips/blob/master/05.md">NIP-05</a></td>
+  <td><a href="https://snapchain.farcaster.xyz/reference/grpcapi/userdata"><code>GetUserDataByFid</code></a> gRPC to <a href="https://snapchain.farcaster.xyz/">Snapchain</a> hub</td>
 </tr>
 <tr>
   <th>Publish inbound</th>
   <td class="done"><a href="https://webmention.net/">webmention</a> to fed.brid.gy</td>
   <td class="done">deliver to fed.brid.gy <a href="https://www.w3.org/TR/activitypub/#inbox">inbox</a>, user or shared</td>
   <td class="done">receive post via <a href="https://docs.bsky.app/docs/advanced-guides/firehose">firehose</a> from relay</td>
-  <td class="done">publish <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">event</a> to BF relay</td>
+  <td class="done">subscribe to users' <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a> write relays for their <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">events</a></td>
+  <td><a href="https://snapchain.farcaster.xyz/reference/grpcapi/events"><code>Subscribe</code></a> gRPC event stream from <a href="https://snapchain.farcaster.xyz/">Snapchain</a> hub</td>
 </tr>
 <tr>
   <th>Publish outbound</th>
   <td class="done">serve on BF user page followings <code><a href="https://microformats.org/wiki/h-feed">h-feed</a></code></td>
   <td class="done">deliver to recipient's <a href="https://www.w3.org/TR/activitypub/#inbox">inbox</a></td>
   <td class="done">serve commit via <a href="https://atproto.com/lexicons/com-atproto-sync"><code>subscribeRepos</code> XRPCs</a> to subscribing <a href="https://bsky.social/about/blog/5-5-2023-federation-architecture">relays</a></td>
-  <td class="done">serve to subscribers</td>
+  <td class="done">publish <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">events</a> to BF's default relay</td>
+  <td><a href="https://snapchain.farcaster.xyz/reference/grpcapi/message"><code>SubmitMessage</code></a> gRPC to <a href="https://snapchain.farcaster.xyz/">Snapchain</a> hub</td>
 </tr>
 <tr>
   <th>Follow inbound</th>
@@ -2098,21 +2107,24 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
       <em>code</em>: <a href="https://webmention.net/">webmention</a> with <code><a href="https://indieweb.org/follow#How_to_publish">u-follow-of</a></code></td>
   <td class="done"><code><a href="https://www.w3.org/TR/activitystreams-vocabulary/#dfn-follow">Follow</a></code> activity delivered to BF user <a href="https://www.w3.org/TR/activitypub/#inbox">inbox</a></td>
   <td class="done">receive follow via <a href="https://docs.bsky.app/docs/advanced-guides/firehose">firehose</a> from relay</td>
-  <td class="done">user's client sends <code><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#from-client-to-relay-sending-events-and-creating-subscriptions">REQ</a></code> to BF relay</td>
+  <td>not yet: contact lists (<a href="https://github.com/nostr-protocol/nips/blob/master/02.md">kind 3</a>) aren't handled (<a href="https://github.com/snarfed/bridgy-fed/issues/2203">#2203</a>)</td>
+  <td><code>LinkAdd</code> message via <a href="https://snapchain.farcaster.xyz/reference/grpcapi/events"><code>Subscribe</code></a> event stream</td>
 </tr>
 <tr>
   <th>Follow outbound</th>
   <td class="done"><a href="https://webmention.net/">webmention</a> with BF proxy HTML page as source</td>
   <td class="done">deliver <code><a href="https://www.w3.org/TR/activitystreams-vocabulary/#dfn-follow">Follow</a></code> to followee's <a href="https://www.w3.org/TR/activitypub/#inbox">inbox</a></td>
-  <td class="done">call <code><a href="https://atproto.com/lexicons/com-atproto-sync#comatprotosyncsubscriberepos">sync.subscribeRepos</a></code> on followee's <a href="https://atproto.com/guides/data-repos">PDS</a>?</td>
-  <td class="done">discover followee's relay(s) with <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a>, send them a <code><a href="https://github.com/nostr-protocol/nips/blob/master/01.md#from-client-to-relay-sending-events-and-creating-subscriptions">REQ</a></code></td>
+  <td class="done">write follow record to bridged user's repo, serve via <a href="https://atproto.com/lexicons/com-atproto-sync"><code>subscribeRepos</code> XRPCs</a></td>
+  <td class="done">publish contact list (<a href="https://github.com/nostr-protocol/nips/blob/master/02.md">kind 3</a>) to followee's <a href="https://github.com/nostr-protocol/nips/blob/master/65.md">NIP-65</a> read relay</td>
+  <td><code>LinkAdd</code> message via <a href="https://snapchain.farcaster.xyz/reference/grpcapi/message"><code>SubmitMessage</code></a></td>
 </tr>
 <tr>
   <th>Response inbound</th>
   <td class="done"><a href="https://webmention.net/">webmention</a> to a BF proxy page</td>
   <td class="done"><code><a href="https://www.w3.org/TR/activitystreams-vocabulary/#dfn-create">Create</a></code>, <code><a href="https://www.w3.org/TR/activitystreams-vocabulary/#dfn-like">Like</a></code>, <code><a href="https://www.w3.org/TR/activitystreams-vocabulary/#dfn-announce">Announce</a></code> delivered to BF user <a href="https://www.w3.org/TR/activitypub/#inbox">inbox</a></td>
   <td class="done">receive response via <a href="https://docs.bsky.app/docs/advanced-guides/firehose">firehose</a> from relay</td>
-  <td class="done"><a href="https://github.com/nostr-protocol/nips/blob/master/10.md">NIP-10</a> response <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">event</a> received at BF relay or other relay</td>
+  <td class="done"><a href="https://github.com/nostr-protocol/nips/blob/master/10.md">NIP-10</a> reply, <a href="https://github.com/nostr-protocol/nips/blob/master/25.md">reaction</a> and repost <a href="https://github.com/nostr-protocol/nips/blob/master/01.md#events-and-signatures">events</a> that tag bridged users, from subscribed relays</td>
+  <td><code>CastAdd</code> reply and <code>ReactionAdd</code> messages via <a href="https://snapchain.farcaster.xyz/reference/grpcapi/events"><code>Subscribe</code></a> event stream</td>
 </tr>
 <tr>
   <th>Response outbound</th>
@@ -2146,7 +2158,8 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
     <li>automatically send an accept activity to the follower<br>
       (we may eventually add UX for this)</li>
     <li>store the follower locally</li>
-    <li>generate a local notification to the follower</li>
+    <li>generate a local notification to the followee</li>
+    <li>if the followee is a Bridgy Fed bot account, eg <code>@bsky.brid.gy</code>, enable bridging into that network for the follower</li>
   </ul></td>
 </tr>
 <tr>
@@ -2159,27 +2172,29 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 <tr>
   <th>new post</th>
   <td><ul>
-    <li>deliver to all active stored followers</li>
+    <li>deliver to followers</li>
     <li>store the post locally</li>
   </ul></td>
 </tr>
 <tr>
   <th>update post</th>
   <td><ul>
-    <li>deliver to all active stored followers</li>
+    <li>deliver to followers</li>
     <li>update the locally stored post</li>
   </ul></td>
 </tr>
 <tr>
   <th>delete post</th>
   <td><ul>
-    <li>deliver to all active stored followers</li>
+    <li>deliver to followers</li>
     <li>mark the locally stored post deleted</li>
   </ul></td>
 </tr>
 <tr>
   <th>delete actor</th>
   <td><ul>
+    <li>deliver to followers</li>
+    <li>disable bridging for them</li>
     <li>deactivate their locally stored follows, to and from</li>
   </ul></td>
 </tr>
@@ -2187,6 +2202,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   <th>reply</th>
   <td><ul>
     <li>deliver to the original post</li>
+    <li>if it's a self-reply, ie a thread, also deliver to followers</li>
     <li>store locally</li>
     <li>generate a local notification to the original post's author</li>
   </ul></td>
@@ -2194,7 +2210,7 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
 <tr>
   <th>repost</th>
   <td><ul>
-    <li>deliver to all active stored followers</li>
+    <li>deliver to active followers</li>
     <li>store locally</li>
     <li>generate a local notification to the original post's author</li>
   </ul></td>
@@ -2204,6 +2220,41 @@ Link: <<span class='value'>at://did:plc:bg5udl25mvzg3rt7l5n2hzet/app.bsky.feed.p
   <td><ul>
     <li>deliver to the original post</li>
     <li>generate a local notification to the original post's author</li>
+  </ul></td>
+</tr>
+<tr>
+  <th>block</th>
+  <td><ul>
+    <li>if the blockee is a Bridgy Fed bot account, eg <code>@bsky.brid.gy</code>, disable bridging into that network for the blocker</li>
+    <li>otherwise, deliver to the blockee</li>
+  </ul></td>
+</tr>
+<tr>
+  <th>undo</th>
+  <td><ul>
+    <li>deliver to the same recipients as the original activity</li>
+    <li>mark the locally stored original activity deleted</li>
+  </ul></td>
+</tr>
+<tr>
+  <th>move (account migration)</th>
+  <td><ul>
+    <li>check that the new account lists the old one in its <code>alsoKnownAs</code></li>
+    <li>move the old account's bridged accounts and followers to the new account</li>
+    <li>deliver to all remaining active followers</li>
+  </ul></td>
+</tr>
+<tr>
+  <th>report (flag)</th>
+  <td><ul>
+    <li>deliver to the reported user's network's moderation service</li>
+  </ul></td>
+</tr>
+<tr>
+  <th>DM to a Bridgy Fed bot account</th>
+  <td><ul>
+    <li>handle it as a <a href="#dm-commands">command</a></li>
+    <li>reply with a DM</li>
   </ul></td>
 </tr>
 </tbody>
