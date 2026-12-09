@@ -1634,6 +1634,8 @@ class Protocol:
             # or at least be on the same domain. otherwise its id would replace
             # inner_obj_id below, and we'd act on an object the actor isn't
             # allowed to write, eg add our copy of it to another user's post.
+            #
+            # also see the similar check in ActivityPub.fetch._fetch
             if inner_obj and inner_obj.as1:
                 key_id = inner_obj.key.id()
                 as1_id = inner_obj.as1.get('id')
@@ -1642,6 +1644,10 @@ class Protocol:
                                  and domain_from_link(as1_id) ==
                                      domain_from_link(key_id))):
                     error(f"Loaded {inner_obj_id} as {key_id}, but its id is {as1_id}")
+
+                # only the object's owner can create or update it
+                if obj.type in ('post', 'update'):
+                    inner_obj.check_owner(authed_as)
 
             if obj.type in ('post', 'update'):
                 crud_obj = inner_obj

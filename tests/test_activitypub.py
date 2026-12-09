@@ -3896,13 +3896,21 @@ class ActivityPubUtilsTest(TestCase):
         self.assertEqual('https://mas.to/users/foo',
                          ActivityPub.resolve_user_id('https://mas.to/users/foo'))
 
+    @patch.object(util.session, 'get', side_effect=[
+        TestCase.as2_resp({**ACTOR, 'id': 'https://evil/users/foo'}),
+        TestCase.as2_resp({**ACTOR, 'id': 'https://other/users/foo'}),
+    ])
+    def test_resolve_user_id_different_origin(self, _):
+        # we only take an id on a different origin if that origin serves it too
+        self.assertEqual('https://mas.to/@foo',
+                         ActivityPub.resolve_user_id('https://mas.to/@foo'))
+
     @patch.object(util.session, 'get', return_value=TestCase.as2_resp({
         **ACTOR,
-        'id': 'https://evil/users/foo',
+        'id': 'https://new/users/foo',
     }))
-    def test_resolve_user_id_different_origin(self, _):
-        # we only take the returned id if it's on the same origin
-        self.assertEqual('https://mas.to/@foo',
+    def test_resolve_user_id_different_origin_refetch_matches(self, _):
+        self.assertEqual('https://new/users/foo',
                          ActivityPub.resolve_user_id('https://mas.to/@foo'))
 
     @patch.object(util.session, 'get', return_value=requests_response(status=404))
@@ -3921,12 +3929,12 @@ class ActivityPubUtilsTest(TestCase):
                          ActivityPub.resolve_object_id('http://mas.to/note'))
         mock_get.assert_has_calls((self.as2_req('http://mas.to/note'),))
 
-    @patch.object(util.session, 'get', return_value=TestCase.as2_resp({
-        **NOTE_OBJECT,
-        'id': 'http://evil/note/id',
-    }))
+    @patch.object(util.session, 'get', side_effect=[
+        TestCase.as2_resp({**NOTE_OBJECT, 'id': 'http://evil/note/id'}),
+        TestCase.as2_resp({**NOTE_OBJECT, 'id': 'http://other/note/id'}),
+    ])
     def test_resolve_object_id_different_origin(self, _):
-        # we only take the returned id if it's on the same origin
+        # we only take an id on a different origin if that origin serves it too
         self.assertEqual('http://mas.to/note',
                          ActivityPub.resolve_object_id('http://mas.to/note'))
 
@@ -4875,40 +4883,78 @@ class ActivityPubUtilsTest(TestCase):
             self.as2_req('http://orig/123'),
         ))
 
-    @patch.object(util.session, 'get')
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({'id': 'http://new/123'}, content_type=as2.CONTENT_TYPE),
+        requests_response({'id': 'http://new/123', 'content': 'foo'},
+                          content_type=as2.CONTENT_TYPE),
+    ])
     def test_fetch_returns_different_id_on_different_domain(self, mock_get):
-        mock_get.return_value = self.as2_resp({'id': 'http://new/123'})
+        obj = Object(id='http://orig/123')
+        self.assertTrue(ActivityPub.fetch(obj))
+        self.assertEqual({'id': 'http://new/123', 'content': 'foo'}, obj.as2)
+        self.assertEqual('http://new/123', obj.key.id())
 
+        mock_get.assert_has_calls((
+            self.as2_req('http://orig/123'),
+            self.as2_req('http://new/123', headers=as2.CONNEG_HEADERS),
+        ))
+
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({'id': 'http://new/123'}, content_type=as2.CONTENT_TYPE),
+        requests_response({'id': 'http://other/456'}, content_type=as2.CONTENT_TYPE),
+    ])
+    def test_fetch_different_domain_refetch_returns_different_id(self, mock_get):
         obj = Object(id='http://orig/123')
         self.assertFalse(ActivityPub.fetch(obj))
         self.assertIsNone(obj.as2)
         self.assertEqual('http://orig/123', obj.key.id())
 
-        mock_get.assert_has_calls((
-            self.as2_req('http://orig/123'),
-        ))
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({'id': 'at://did:plc:eve/app.bsky.feed.post/123'},
+                          content_type=as2.CONTENT_TYPE),
+    ])
+    def test_fetch_returns_non_url_id(self, mock_get):
+        obj = Object(id='http://orig/123')
+        self.assertFalse(ActivityPub.fetch(obj))
+        self.assertIsNone(obj.as2)
+        self.assertEqual('http://orig/123', obj.key.id())
+
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({'id': 'http://new/123'}, content_type=as2.CONTENT_TYPE),
+    ])
+    def test_fetch_different_domain_use_fetched_id_false(self, mock_get):
+        obj = Object(id='http://orig/123')
+        self.assertFalse(ActivityPub.fetch(obj, use_fetched_id=False))
+        self.assertIsNone(obj.as2)
+        self.assertEqual('http://orig/123', obj.key.id())
+        self.assertEqual(1, mock_get.call_count)
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response(status=302, redirected_url='http://new/123',
                           headers={'Location': 'http://new/123'}),
         requests_response({'id': 'http://new/123'},
                           content_type=as2.CONTENT_TYPE),
+        requests_response({'id': 'http://new/123'},
+                          content_type=as2.CONTENT_TYPE),
     ])
     def test_fetch_redirects_to_different_domain(self, mock_get):
         obj = Object(id='http://orig/123')
-        self.assertFalse(ActivityPub.fetch(obj))
-        self.assertIsNone(obj.as2)
-        self.assertEqual('http://orig/123', obj.key.id())
+        self.assertTrue(ActivityPub.fetch(obj))
+        self.assertEqual({'id': 'http://new/123'}, obj.as2)
+        self.assertEqual('http://new/123', obj.key.id())
 
     @patch.object(util.session, 'get', side_effect=[
         HTML_WITH_AS2,
         requests_response({'id': 'http://new/123'},
                           content_type=as2.CONTENT_TYPE),
+        requests_response({'id': 'http://new/123'},
+                          content_type=as2.CONTENT_TYPE),
     ])
     def test_fetch_via_html_returns_id_on_different_domain(self, mock_get):
         obj = Object(id='http://orig')
-        self.assertFalse(ActivityPub.fetch(obj))
-        self.assertIsNone(obj.as2)
+        self.assertTrue(ActivityPub.fetch(obj))
+        self.assertEqual({'id': 'http://new/123'}, obj.as2)
+        self.assertEqual('http://new/123', obj.key.id())
 
     @patch.object(util.session, 'get')
     def test_fetch_only_html(self, mock_get):

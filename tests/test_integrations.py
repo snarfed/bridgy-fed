@@ -1865,14 +1865,26 @@ class IntegrationTests(TestCase):
         self.assertEqual([], charlie.copies)
         self.assertEqual([], Object.get_by_id('https://inst/charlie/post').copies)
 
-    @patch.object(util.session, 'get', return_value=requests_response({
-        '@context': 'https://www.w3.org/ns/activitystreams',
-        'type': 'Note',
-        'id': 'https://other/bob/post',
-        'attributedTo': 'https://other/bob',
-        'content': 'not really bob',
-        'to': ['https://www.w3.org/ns/activitystreams#Public'],
-    }, content_type=as2.CONTENT_TYPE))
+    @patch.object(util.session, 'get', side_effect=[
+        # https://inst/alice/post
+        requests_response({
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            'type': 'Note',
+            'id': 'https://other/bob/post',
+            'attributedTo': 'https://other/bob',
+            'content': 'not really bob',
+            'to': ['https://www.w3.org/ns/activitystreams#Public'],
+        }, content_type=as2.CONTENT_TYPE),
+        # refetch of https://other/bob/post from its origin
+        requests_response({
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            'type': 'Note',
+            'id': 'https://other/bob/post',
+            'attributedTo': 'https://other/bob',
+            'content': 'the real post',
+            'to': ['https://www.w3.org/ns/activitystreams#Public'],
+        }, content_type=as2.CONTENT_TYPE),
+    ])
     def test_activitypub_create_object_fetch_returns_other_domain_id(self, mock_get):
         """AP Create of an id-only object whose fetch returns another domain's id.
 

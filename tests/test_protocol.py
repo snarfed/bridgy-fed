@@ -3716,6 +3716,48 @@ class ProtocolReceiveTest(TestCase):
         self.assertIsNone(Object.get_by_id('fake:other-post'))
         self.assertEqual([], OtherFake.sent)
 
+    def test_post_fetch_object_owned_by_other_user(self):
+        self.make_user('fake:bob', cls=Fake)
+        Fake.fetchable['fake:post'] = {
+            'id': 'fake:post',
+            'objectType': 'note',
+            'author': 'fake:bob',
+            'content': 'by bob',
+        }
+
+        create = {
+            'id': 'fake:create',
+            'objectType': 'activity',
+            'verb': 'post',
+            'actor': 'fake:user',
+            'object': 'fake:post',
+        }
+        _, code = Fake.receive_as1(create)
+        self.assertEqual(403, code)
+
+        self.assertEqual(['fake:post'], Fake.fetched)
+        self.assertEqual([], OtherFake.sent)
+
+    def test_update_fetch_object_owned_by_other_user(self):
+        self.make_user('fake:bob', cls=Fake)
+        Fake.fetchable['fake:post'] = {
+            'id': 'fake:post',
+            'objectType': 'note',
+            'author': 'fake:bob',
+            'content': 'by bob',
+        }
+
+        update = {
+            'id': 'fake:update',
+            'objectType': 'activity',
+            'verb': 'update',
+            'actor': 'fake:user',
+            'object': 'fake:post',
+        }
+        _, code = Fake.receive_as1(update)
+        self.assertEqual(403, code)
+        self.assertEqual([], OtherFake.sent)
+
     def test_share_object_with_different_domain_id(self):
         Fake.fetchable['https://inst/post'] = {
             'id': 'https://other/post',
