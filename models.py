@@ -1862,6 +1862,42 @@ class Object(AddRemoveMixin, StringIdModel):
         url = self_as1.get('url') or self.key.id()
         return util.pretty_link(url, text=self_as1.get('displayName'))
 
+    def check_owner(self, authed_as):
+        """Checks that a user is allowed to modify this object.
+
+        Implements basic authorization for creates, updates, and deletes. If this
+        object has an ``author`` or ``actor``, ``authed_as`` must be one of them.
+        Actor objects are also owned by themselves.
+
+        https://www.w3.org/wiki/ActivityPub/Primer/Authentication_Authorization
+
+        Args:
+          authed_as (str): authenticated user id
+
+        Raises:
+          :class:`werkzeug.exceptions.Forbidden` if ``authed_as`` isn't an owner
+        """
+        if not self.as1:
+            return
+
+        proto = self.owner_protocol()
+        assert proto, self.source_protocol
+        owners = [ids.normalize_user_id(id=owner, proto=proto)
+                  for owner in (as1.get_ids(self.as1, 'author')
+                                + as1.get_ids(self.as1, 'actor'))
+                  if owner]
+        if self.type in as1.ACTOR_TYPES:
+            owners.append(self.key.id())
+
+        user_id = ids.normalize_user_id(id=authed_as, proto=proto)
+        profile_id = ids.profile_id(id=authed_as, proto=proto)
+        if (owners and user_id not in owners and profile_id not in owners
+                and authed_as not in (PRIMARY_DOMAIN,) + PROTOCOL_DOMAINS):
+            report_error("Auth: Object: authed_as doesn't match owner",
+                         user=f'{user_id} {profile_id} authed_as {authed_as} owners {owners}')
+            error(f"authed user {authed_as} ({user_id} {profile_id}) isn't object owner {owners}",
+                  status=403)
+
     @classmethod
     def get_by_id(cls, id, authed_as=None, **kwargs):
         """Fetches the :class:`Object` with the given id, if it exists.
@@ -1869,8 +1905,7 @@ class Object(AddRemoveMixin, StringIdModel):
         Args:
           id (str)
           authed_as (str): optional; if provided, and a matching :class:`Object`
-            already exists, its ``author`` or ``actor`` must contain this actor
-            id. Implements basic authorization for updates and deletes.
+            already exists, checks it with :meth:`check_owner`.
 
         Returns:
           Object:
@@ -1881,27 +1916,8 @@ class Object(AddRemoveMixin, StringIdModel):
         """
         obj = super().get_by_id(maybe_truncate_key_id(id), **kwargs)
 
-        if obj and obj.as1 and authed_as:
-            # authorization: check that the authed user is allowed to modify
-            # this object
-            # https://www.w3.org/wiki/ActivityPub/Primer/Authentication_Authorization
-            proto = obj.owner_protocol()
-            assert proto, obj.source_protocol
-            owners = [ids.normalize_user_id(id=owner, proto=proto)
-                      for owner in (as1.get_ids(obj.as1, 'author')
-                                    + as1.get_ids(obj.as1, 'actor'))
-                      if owner]
-            if obj.type in as1.ACTOR_TYPES:
-                owners.append(id)
-
-            user_id = ids.normalize_user_id(id=authed_as, proto=proto)
-            profile_id = ids.profile_id(id=authed_as, proto=proto)
-            if (owners and user_id not in owners and profile_id not in owners
-                    and authed_as not in (PRIMARY_DOMAIN,) + PROTOCOL_DOMAINS):
-                report_error("Auth: Object: authed_as doesn't match owner",
-                             user=f'{user_id} {profile_id} authed_as {authed_as} owners {owners}')
-                error(f"authed user {authed_as} ({user_id} {profile_id}) isn't object owner {owners}",
-                      status=403)
+        if obj and authed_as:
+            obj.check_owner(authed_as)
 
         # TODO
         # if obj and obj.deleted:
