@@ -1277,6 +1277,37 @@ class NostrTest(TestCase):
         self.assertIsNone(alice.handle_pay_level_domain)
 
     @patch('secrets.token_urlsafe', return_value='towkin')
+    def test_receive_repost_loads_original_authors_profile(self, _):
+        note = id_and_sign({
+            'kind': KIND_NOTE,
+            'pubkey': PUBKEY_2,
+            'content': 'hello',
+        }, privkey=NSEC_URI_2)
+        self.store_object(id='nostr:' + note['id'], nostr=note,
+                          source_protocol='nostr')
+
+        profile = id_and_sign({
+            'kind': KIND_PROFILE,
+            'pubkey': PUBKEY_2,
+            'content': json_dumps({'name': 'Bob'}),
+        }, privkey=NSEC_URI_2)
+        FakeConnection.to_receive = [
+            ['EVENT', 'towkin', profile],
+            ['EOSE', 'towkin'],
+        ]
+
+        Fake.receive_as1({
+            'id': 'fake:repost',
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:alice',
+            'object': 'nostr:' + note['id'],
+        })
+
+        user = Nostr.get_by_id(PUBKEY_URI_2, allow_opt_out=True)
+        self.assertEqual(profile, user.obj_key.get().nostr)
+
+    @patch('secrets.token_urlsafe', return_value='towkin')
     def test_receive_reloads_actor_profile_not_stored(self, _):
         user = self.make_user(PUBKEY_URI_2, cls=Nostr)
         profile = id_and_sign({

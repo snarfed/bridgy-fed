@@ -383,6 +383,8 @@ def profile_id(*, id, proto):
     Note that :func:`normalize_user_id` does the inverse of this, ie converts
     profile ids to user ids.
 
+    Also, Nostr objects are content-addressed, so they require a datastore lookup!
+
     Args:
       id (str)
       proto (protocol.Protocol)

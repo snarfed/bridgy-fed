@@ -2946,9 +2946,10 @@ def hydrate(obj, depth=HYDRATE_MAX_DEPTH):
                 # similar to Protocol.for_id, but doesn't hit the datastore.
                 proto = next((p for p in set(PROTOCOLS.values())
                               if p and p.owns_id(id)), None)
-                # Nostr.profile_id does a datastore get, which would break batching
-                if proto and proto.LABEL != 'nostr':
-                    id = ids.profile_id(id=id, proto=proto)
+                if proto:
+                    # note that this does a blocking datastore get for Nostr ids.
+                    # tolerable because Nostr isn't publicly launched.
+                    id = ids.profile_id(id=id, proto=proto) or id
 
             loaded = yield Object.get_by_id_async(id)
             if loaded and loaded.as1:

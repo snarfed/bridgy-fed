@@ -1697,21 +1697,25 @@ class Protocol:
 
         # load reposted and quoted posts' authors' profiles so that feeds etc can
         # render them with models.hydrate. deliver loaded the posts themselves.
-        # doesn't work for Nostr authors we don't already have users for, since
-        # profile_id returns None.
         #
         # TODO: unify with the "fetch actor if necessary"/"fetch object if necessary"
         # sections. part of https://github.com/snarfed/bridgy-fed/issues/2793
         orig_ids = ([inner_obj_id] if obj.type == 'share'
                     else as1.quoted_posts(obj.as1))
         for orig_id in orig_ids:
-            if ((orig := Object.get_by_id(orig_id)) and orig.as1
+            if not ((orig := Object.get_by_id(orig_id)) and orig.as1
                     and (author_id := as1.get_owner(orig.as1))
-                    and (author_proto := Protocol.for_id(author_id, remote=False))
-                    and (profile_id := ids.profile_id(id=author_id,
-                                                      proto=author_proto))):
+                    and (author_proto := Protocol.for_id(author_id, remote=False))):
+                continue
+
+            if profile_id := ids.profile_id(id=author_id, proto=author_proto):
                 logger.info(f'Loading original author {author_id} profile {profile_id}')
                 author_proto.load(profile_id, raise_=False, refresh=False)
+            else:
+                # eg Nostr, where we only know profile ids via users.
+                # get_or_create loads new users' profiles.
+                logger.info(f'Creating original author {author_id} to load profile')
+                author_proto.get_or_create(author_id)
 
         # on user deleting themselves, deactivate their followers/followings.
         # https://github.com/snarfed/bridgy-fed/issues/1304

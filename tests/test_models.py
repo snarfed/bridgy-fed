@@ -3654,6 +3654,31 @@ cast_add_body { text: "hi" }
             },
         }, repost)
 
+    def test_hydrate_nostr_author(self):
+        profile = self.store_object(id='nostr:profile', our_as1={
+            'objectType': 'person',
+            'id': PUBKEY_URI_2,
+            'displayName': 'Bob',
+        })
+        self.make_user(PUBKEY_URI_2, cls=Nostr, obj_key=profile.key)
+
+        note = {
+            'objectType': 'note',
+            'content': 'hello world',
+            'author': PUBKEY_URI_2,
+        }
+        models.hydrate(note).wait()
+
+        self.assertEqual({
+            'objectType': 'note',
+            'content': 'hello world',
+            'author': {
+                'objectType': 'person',
+                'id': PUBKEY_URI_2,
+                'displayName': 'Bob',
+            },
+        }, note)
+
     def test_hydrate_quote_post(self):
         self.store_object(id='fake:quoted', our_as1={
             'objectType': 'note',
