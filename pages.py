@@ -981,10 +981,7 @@ def serve_feed(*, objects, format, user, title, as_snippets=False, quiet=False):
         activities = [obj.as1 for obj in objects]
 
     # hydrate authors, actors, objects from stored Objects
-    futures = []
-    for a in activities:
-        futures.extend(models.hydrate(a))
-    tasklets.wait_all(futures)
+    tasklets.wait_all([models.hydrate(a) for a in activities])
 
     actor = (user.obj.as1 if user.obj and user.obj.as1
              else {'displayName': user.handle, 'url': user.web_url()})

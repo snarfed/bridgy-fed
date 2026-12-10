@@ -2141,6 +2141,9 @@ class Protocol:
         # TODO: for follows, inner_obj_id is a user id, which wastes a fetch on
         # Nostr, which queries relays for a pubkey as an event id. original_objs is
         # only used for replies and update/delete/share/undo, so skip otherwise?
+        #
+        # TODO: for some activities, eg shares, also load the original object's
+        # author's profile, so that feeds etc can render it with models.hydrate.
         original_objs = {}
         for id in original_ids:
             if proto := Protocol.for_id(id):

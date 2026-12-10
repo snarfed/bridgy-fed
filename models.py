@@ -103,6 +103,9 @@ PROTOCOLS_BY_KIND = {}
 KEY_BITS = 1024 if DEBUG else 2048
 PAGE_SIZE = 20
 
+# max depth for hydrate, eg repost => original post => quoted post => author
+HYDRATE_MAX_DEPTH = 3
+
 # auto delete most old objects via the Object.expire property
 # https://cloud.google.com/datastore/docs/ttl
 #
@@ -2914,57 +2917,57 @@ def fetch_objects(query, by=None, user=None, max_age=None):
     return objects, new_before, new_after
 
 
-def hydrate(activity, fields=('author', 'actor', 'object')):
-    """Hydrates fields in an AS1 activity, in place.
+@ndb.tasklet
+def hydrate(obj, depth=HYDRATE_MAX_DEPTH):
+    """Hydrates an AS1 object's actors, objects, and quoted posts, in place.
+
+    Loads ``actor``, ``author``, ``object``, and quoted post attachments that are
+    just ids from stored :class:`Object` s, if available, then recurses into
+    them, eg a repost's original post's author, up to ``depth`` levels deep.
+    Doesn't fetch anything remotely.
 
     Args:
-      activity (dict): AS1 activity
-      fields (sequence of str): names of fields to hydrate. If they're string ids,
-        loads them from the datastore, if possible, and replaces them with their dict
-        AS1 objects.
+      obj (dict): AS1 activity or object
+      depth (int)
 
     Returns:
-      sequence of :class:`google.cloud.ndb.tasklets.Future`: tasklets for hydrating
-        each field. Wait on these before using ``activity``.
+      google.cloud.ndb.tasklets.Future: wait on this before using ``obj``
     """
-    def _hydrate(field):
-        def maybe_set(future):
-            if future.result() and future.result().as1:
-                activity[field] = future.result().as1
-        return maybe_set
+    def should_hydrate(val):
+        return isinstance(val, str) or (
+            isinstance(val, dict) and val.keys() <= {'id', 'objectType', 'author'})
 
-    futures = []
+    @ndb.tasklet
+    def hydrate_field(parent, key):
+        val = parent[key]
+        id = val if isinstance(val, str) else val.get('id')
+        if should_hydrate(val) and id:
+            if key in ('actor', 'author'):
+                # similar to Protocol.for_id, but doesn't hit the datastore.
+                proto = next((p for p in set(PROTOCOLS.values())
+                              if p and p.owns_id(id)), None)
+                # Nostr.profile_id does a datastore get, which would break batching
+                if proto and proto.LABEL != 'nostr':
+                    id = ids.profile_id(id=id, proto=proto)
 
-    for field in fields:
-        val = as1.get_object(activity, field)
-        if val and val.keys() == set(['id']):
-            # TODO: extract a Protocol class method out of User.profile_id,
-            # then use that here instead. the catch is that we'd need to
-            # determine Protocol for every id, which is expensive.
-            #
-            # same TODO is in models.fetch_objects
-            #
-            # note that Protocol.id_type (#2281) doesn't help here: it says
-            # whether an id is a user or an object, but only once you already
-            # know which protocol owns it, which is the expensive part.
-            #
-            # TODO: bug: only ATProto is handled here, so ids in user id form
-            # whose profile object id differs - eg Web bare domains, user.com vs
-            # https://user.com/ - don't hydrate. fix by finding the protocol
-            # that definitively owns the id, ie owns_id is True (in memory, and
-            # unambiguous for exactly these ids; ambiguous http(s) ids are
-            # ActivityPub, where profile_id is identity), then using
-            # ids.profile_id. skip Nostr, whose profile_id does a datastore get,
-            # which would break batching here.
-            id = val['id']
-            if id.startswith('did:'):
-                id = f'at://{id}/app.bsky.actor.profile/self'
+            loaded = yield Object.get_by_id_async(id)
+            if loaded and loaded.as1:
+                parent[key] = val = loaded.as1
 
-            future = Object.get_by_id_async(id)
-            future.add_done_callback(_hydrate(field))
-            futures.append(future)
+        if isinstance(val, dict):
+            yield hydrate(val, depth=depth - 1)
 
-    return futures
+    if depth <= 0:
+        return
+
+    fields = [(obj, field) for field in ('actor', 'author', 'object')
+              if obj.get(field)]
+    if isinstance(atts := obj.get('attachments'), list):
+        fields.extend((atts, i) for i, att in enumerate(atts)
+                      if isinstance(att, dict)
+                      and as1.object_type(att) in as1.POST_TYPES)
+
+    yield [hydrate_field(parent, key) for parent, key in fields]
 
 
 def filter_for_proto(objs, to_proto, raise_=False):

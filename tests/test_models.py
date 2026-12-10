@@ -3534,14 +3534,14 @@ cast_add_body { text: "hi" }
         self.assertEqual([user], obj.users)
 
     def test_hydrate_note(self):
-        self.store_object(id='fake:alice', our_as1=ACTOR_AS)
+        self.store_object(id='fake:profile:alice', our_as1=ACTOR_AS)
 
         note = {
             'objectType': 'note',
             'content': 'hello world',
             'author': 'fake:alice',
         }
-        tasklets.wait_all(models.hydrate(note))
+        models.hydrate(note).wait()
 
         self.assertEqual({
             'objectType': 'note',
@@ -3550,7 +3550,7 @@ cast_add_body { text: "hi" }
         }, note)
 
     def test_hydrate_repost(self):
-        self.store_object(id='fake:alice', our_as1=ACTOR_AS)
+        self.store_object(id='fake:profile:alice', our_as1=ACTOR_AS)
 
         repost = {
             'objectType': 'activity',
@@ -3558,7 +3558,7 @@ cast_add_body { text: "hi" }
             'actor': 'fake:alice',
             'object': 'fake:post',
         }
-        tasklets.wait_all(models.hydrate(repost))
+        models.hydrate(repost).wait()
 
         self.assertEqual({
             'objectType': 'activity',
@@ -3578,7 +3578,7 @@ cast_add_body { text: "hi" }
             'verb': 'like',
             'object': 'fake:post',
         }
-        tasklets.wait_all(models.hydrate(like))
+        models.hydrate(like).wait()
 
         self.assertEqual({
             'objectType': 'activity',
@@ -3589,6 +3589,121 @@ cast_add_body { text: "hi" }
                 'content': 'hello world',
             },
         }, like)
+
+    def test_hydrate_repost_object_with_author(self):
+        self.store_object(id='fake:post', our_as1={
+            'objectType': 'note',
+            'id': 'fake:post',
+            'content': 'hello world',
+            'author': 'fake:bob',
+        })
+        self.store_object(id='fake:profile:bob', our_as1={
+            'objectType': 'person',
+            'id': 'fake:profile:bob',
+            'displayName': 'Bob',
+        })
+
+        repost = {
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:alice',
+            'object': {'id': 'fake:post', 'author': 'fake:bob'},
+        }
+        models.hydrate(repost).wait()
+
+        self.assertEqual({
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:alice',
+            'object': {
+                'objectType': 'note',
+                'id': 'fake:post',
+                'content': 'hello world',
+                'author': {
+                    'objectType': 'person',
+                    'id': 'fake:profile:bob',
+                    'displayName': 'Bob',
+                },
+            },
+        }, repost)
+
+    def test_hydrate_repost_object_not_stored(self):
+        self.store_object(id='fake:profile:bob', our_as1={
+            'objectType': 'person',
+            'id': 'fake:profile:bob',
+            'displayName': 'Bob',
+        })
+
+        repost = {
+            'objectType': 'activity',
+            'verb': 'share',
+            'object': {'id': 'fake:post', 'author': 'fake:bob'},
+        }
+        models.hydrate(repost).wait()
+
+        self.assertEqual({
+            'objectType': 'activity',
+            'verb': 'share',
+            'object': {
+                'id': 'fake:post',
+                'author': {
+                    'objectType': 'person',
+                    'id': 'fake:profile:bob',
+                    'displayName': 'Bob',
+                },
+            },
+        }, repost)
+
+    def test_hydrate_quote_post(self):
+        self.store_object(id='fake:quoted', our_as1={
+            'objectType': 'note',
+            'id': 'fake:quoted',
+            'content': 'original',
+            'author': 'fake:bob',
+        })
+        self.store_object(id='fake:profile:bob', our_as1={
+            'objectType': 'person',
+            'id': 'fake:profile:bob',
+            'displayName': 'Bob',
+        })
+
+        note = {
+            'objectType': 'note',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:quoted',
+                'author': 'fake:bob',
+            }, {
+                'objectType': 'link',
+                'url': 'http://link.example/',
+            }, {
+                'objectType': 'note',
+                'id': 'fake:unknown',
+            }],
+        }
+        models.hydrate(note).wait()
+
+        self.assertEqual({
+            'objectType': 'note',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:quoted',
+                'content': 'original',
+                'author': {
+                    'objectType': 'person',
+                    'id': 'fake:profile:bob',
+                    'displayName': 'Bob',
+                },
+            }, {
+                'objectType': 'link',
+                'url': 'http://link.example/',
+            }, {
+                'objectType': 'note',
+                'id': 'fake:unknown',
+            }],
+        }, note)
 
     def test_domain_blocklist_csv(self):
         obj = Object()

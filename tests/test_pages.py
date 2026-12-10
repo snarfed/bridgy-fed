@@ -923,6 +923,39 @@ class PagesTest(TestCase):
         # COMMENT's author
         self.assertIn('Dr. Eve', got.text)
 
+    def test_feed_atom_quote_post(self):
+        self.store_object(id='fake:post', feed=[self.user.key], our_as1={
+            'objectType': 'note',
+            'id': 'fake:post',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:quoted',
+                'author': 'fake:bob',
+            }],
+        })
+        self.store_object(id='fake:quoted', our_as1={
+            'objectType': 'note',
+            'id': 'fake:quoted',
+            'content': 'original',
+            'author': 'fake:bob',
+        })
+        self.store_object(id='fake:profile:bob', our_as1={
+            'objectType': 'person',
+            'id': 'fake:profile:bob',
+            'displayName': 'Bob',
+            'url': 'http://bob.example/',
+        })
+
+        got = self.client.get('/web/user.com/feed?format=atom')
+        self.assert_equals(200, got.status_code)
+        self.assert_multiline_in("""\
+quoting
+<blockquote>
+<a class="p-name u-url" href="http://bob.example/">Bob</a>: original
+</blockquote>
+""", got.text)
+
     def test_feed_rss_empty(self):
         got = self.client.get('/web/user.com/feed?format=rss')
         self.assert_equals(200, got.status_code)
