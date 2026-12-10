@@ -4180,6 +4180,63 @@ class ProtocolReceiveTest(TestCase):
             ('other:post:target', obj.as1),
         ], OtherFake.sent)
 
+    def test_repost_loads_original_authors_profile(self):
+        self.make_followers()
+
+        OtherFake.fetchable = {
+            'other:post': {
+                'objectType': 'note',
+                'author': 'other:carol',
+            },
+            'other:carol': {
+                'objectType': 'person',
+                'displayName': 'Carol',
+            },
+        }
+        self.assertEqual(('OK', 202), Fake.receive_as1({
+            'id': 'fake:repost',
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:user',
+            'object': 'other:post',
+        }))
+
+        self.assert_object('other:carol', source_protocol='other', our_as1={
+            'id': 'other:carol',
+            'objectType': 'person',
+            'displayName': 'Carol',
+        })
+
+    def test_quote_loads_quoted_authors_profile(self):
+        self.make_followers()
+
+        OtherFake.fetchable = {
+            'other:post': {
+                'objectType': 'note',
+                'author': 'other:carol',
+            },
+            'other:carol': {
+                'objectType': 'person',
+                'displayName': 'Carol',
+            },
+        }
+        self.assertEqual(('OK', 202), Fake.receive_as1({
+            'id': 'fake:quote',
+            'objectType': 'note',
+            'author': 'fake:user',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'other:post',
+            }],
+        }))
+
+        self.assert_object('other:carol', source_protocol='other', our_as1={
+            'id': 'other:carol',
+            'objectType': 'person',
+            'displayName': 'Carol',
+        })
+
     def test_repost_twitter_blocklisted(self):
         """Reposts of non-fediverse (ie blocklisted) sites aren't yet supported."""
         repost_as1 = {

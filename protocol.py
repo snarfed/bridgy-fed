@@ -1695,6 +1695,24 @@ class Protocol:
         # deliver to targets
         resp = from_cls.deliver(obj, from_user=from_user, crud_obj=crud_obj)
 
+        # load reposted and quoted posts' authors' profiles so that feeds etc can
+        # render them with models.hydrate. deliver loaded the posts themselves.
+        # doesn't work for Nostr authors we don't already have users for, since
+        # profile_id returns None.
+        #
+        # TODO: unify with the "fetch actor if necessary"/"fetch object if necessary"
+        # sections. part of https://github.com/snarfed/bridgy-fed/issues/2793
+        orig_ids = ([inner_obj_id] if obj.type == 'share'
+                    else as1.quoted_posts(obj.as1))
+        for orig_id in orig_ids:
+            if ((orig := Object.get_by_id(orig_id)) and orig.as1
+                    and (author_id := as1.get_owner(orig.as1))
+                    and (author_proto := Protocol.for_id(author_id, remote=False))
+                    and (profile_id := ids.profile_id(id=author_id,
+                                                      proto=author_proto))):
+                logger.info(f'Loading original author {author_id} profile {profile_id}')
+                author_proto.load(profile_id, raise_=False, refresh=False)
+
         # on user deleting themselves, deactivate their followers/followings.
         # https://github.com/snarfed/bridgy-fed/issues/1304
         #
@@ -2141,9 +2159,6 @@ class Protocol:
         # TODO: for follows, inner_obj_id is a user id, which wastes a fetch on
         # Nostr, which queries relays for a pubkey as an event id. original_objs is
         # only used for replies and update/delete/share/undo, so skip otherwise?
-        #
-        # TODO: for some activities, eg shares, also load the original object's
-        # author's profile, so that feeds etc can render it with models.hydrate.
         original_objs = {}
         for id in original_ids:
             if proto := Protocol.for_id(id):
