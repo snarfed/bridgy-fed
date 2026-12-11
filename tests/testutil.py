@@ -97,6 +97,7 @@ class Fake(User, protocol.Protocol):
     CONTENT_TYPE = 'fa/ke'
     DEFAULT_ENABLED_PROTOCOLS = ('other',)
     HAS_COPIES = True
+    CHECK_FETCHED_IDS = False
     LOGO_EMOJI = '🤡'
     LOGO_HTML = '<img src="fake-logo">'
     SUPPORTED_AS1_TYPES = frozenset(

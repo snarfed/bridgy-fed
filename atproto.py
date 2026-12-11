@@ -426,6 +426,8 @@ class ATProto(User, Protocol):
     ''
     HTML_PROFILES = False
     ''
+    CHECK_FETCHED_IDS = False
+    ":meth:`fetch` doesn't keep getRecord's returned ``uri``, and doesn't verify the record. See the TODO in :meth:`fetch` about verifying it with ``com.atproto.sync.getRecord``."
 
     def _pre_put_hook(self):
         """Validate id, require did:plc or non-blocklisted did:web."""

@@ -49,7 +49,7 @@ from webutil.models import (
     stored_value,
     StringIdModel,
 )
-from webutil.util import ellipsize, json_dumps, json_loads
+from webutil.util import domain_from_link, ellipsize, json_dumps, json_loads
 
 import common
 from common import (
@@ -1694,15 +1694,22 @@ class Object(AddRemoveMixin, StringIdModel):
 
             # use fetched final URL as id, not u-url
             # https://github.com/snarfed/bridgy-fed/issues/829
+            # ...but only if it's on the same domain. otherwise a page could
+            # redirect to another site's URL and claim its id.
             if url := self.mf2.get('url'):
-                obj['id'] = (self.key.id() if self.key and '#' in self.key.id()
-                             else url)
+                obj['id'] = url
+                if self.key:
+                    key_id = self.key.id()
+                    if ('#' in key_id
+                            or domain_from_link(key_id) != domain_from_link(url)):
+                        obj['id'] = key_id
 
             if self.key and (proto := Protocol.for_bridgy_subdomain(self.key.id())):
                 if util.domain_or_parent_in(as1.get_owner(obj), BLOG_REDIRECT_DOMAINS):
                     logger.debug(f'overriding actor/author with {proto.bot_user_id()}')
                     obj['actor'] = obj['author'] = proto.bot_user_id()
-                if util.domain_or_parent_in(obj.get('id'), BLOG_REDIRECT_DOMAINS):
+                if util.domain_or_parent_in(url or obj.get('id'),
+                                            BLOG_REDIRECT_DOMAINS):
                     logger.debug(f'overriding id/url with {self.key.id()}')
                     obj['id'] = obj['url'] = self.key.id()
 

@@ -3861,8 +3861,10 @@ class WebUtilTest(TestCase):
         mock_get.return_value = requests_response(
             REPOST_HTML, redirected_url='https://ot.her/url')
 
-        self.assertIsNone(Web.load('https://user.com/post'))
-        self.assertIsNone(Object.get_by_id('https://user.com/post'))
+        obj = Web.load('https://user.com/post')
+        self.assert_equals('https://ot.her/url', obj.mf2['url'])
+        self.assertEqual('https://user.com/post', obj.as1['id'])
+        self.assertEqual(obj, Object.get_by_id('https://user.com/post'))
 
     def test_load_redirect_same_domain(self, mock_get, __):
         mock_get.return_value = requests_response(
@@ -4304,7 +4306,7 @@ class WebUtilTest(TestCase):
     def test_convert(self, mock_get, __):
         mock_get.return_value = ACTOR_HTML_RESP
 
-        obj = Object(id='http://orig', mf2=ACTOR_MF2, source_protocol='web')
+        obj = Object(id='https://user.com/', mf2=ACTOR_MF2, source_protocol='web')
         self.assert_multiline_equals("""\
 <!DOCTYPE html>
 <html>

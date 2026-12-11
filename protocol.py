@@ -160,6 +160,8 @@ class Protocol:
     "bool: whether replies to this protocol should include the original post's mentions as delivery targets"
     BOTS_FOLLOW_BACK = False
     'bool: when a user on this protocol follows a bot user to enable bridging, does the bot follow them back?'
+    CHECK_FETCHED_IDS = True
+    "bool: whether :meth:`load` should check that fetched objects' :meth:`native_id` matches the id we fetched, or is at least on the same domain. If True, :meth:`native_id` must be implemented. Protocols that set this to False should explain why."
     HANDLES_PER_PAY_LEVEL_DOMAIN = None
     'int: how many users to allow with handles on the same pay-level domain. None for no limit.'
     RECEIVE_FILTERS = ()
@@ -739,18 +741,19 @@ class Protocol:
     def native_id(cls, obj):
         """Returns an object's native id, from its native data property.
 
-        :meth:`load` uses this to check that :meth:`fetch` returned the object
-        we asked for. Defaults to None, which skips that check.
+        If :attr:`CHECK_FETCHED_IDS` is True, :meth:`load` uses this to check that
+        :meth:`fetch` returned the object we asked for.
 
-        To be implemented by subclasses.
+        To be implemented by subclasses, unless they set :attr:`CHECK_FETCHED_IDS`
+        to False.
 
         Args:
           obj (models.Object)
 
         Returns:
-          str or None:
+          str or None: None skips the check for this object
         """
-        return None
+        raise NotImplementedError()
 
     @classmethod
     def convert(cls, obj, from_user=None, **kwargs):
@@ -2595,17 +2598,18 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
         elif csv and not obj.is_csv:
             return None
 
-        # the fetched data has to be the object we asked for, or at least on the
-        # same domain. otherwise one server could serve objects with another
-        # server's ids.
-        key_id = obj.key.id()
-        native_id = cls.native_id(obj)
-        if (native_id and native_id != key_id
-                and not (is_web(native_id) and is_web(key_id)
-                         and domain_from_link(native_id) == domain_from_link(key_id))):
-            logger.warning(f"Rejecting {key_id} : its fetched data's id is {native_id}")
-            obj.our_as1 = orig_our_as1
-            return None
+        if cls.CHECK_FETCHED_IDS:
+            # the fetched data has to be the object we asked for, or at least on the
+            # same domain. otherwise one server could serve objects with another
+            # server's ids.
+            key_id = obj.key.id()
+            native_id = cls.native_id(obj)
+            if native_id and native_id != key_id:
+                if not (is_web(native_id) and is_web(key_id)
+                        and domain_from_link(native_id) == domain_from_link(key_id)):
+                    logger.warning(f"Rejecting {key_id} : its fetched data's id is {native_id}")
+                    obj.our_as1 = orig_our_as1
+                    return None
 
         # https://stackoverflow.com/a/3042250/186123
         size = len(_entity_to_protobuf(obj)._pb.SerializeToString())

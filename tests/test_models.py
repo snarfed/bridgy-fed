@@ -2230,6 +2230,14 @@ class ObjectTest(TestCase):
         obj = Object(id='http://foo#123', mf2=mf2)
         self.assertEqual('http://foo#123', obj.as1['id'])
 
+        # final fetched URL on the same domain
+        obj = Object(id='http://z/old', mf2=mf2)
+        self.assertEqual('http://z', obj.as1['id'])
+
+        # ...but not on a different domain
+        obj = Object(id='http://other/post', mf2=mf2)
+        self.assertEqual('http://other/post', obj.as1['id'])
+
         obj = Object(mf2={
             'properties': {
                 'author': ['a', 'b'],

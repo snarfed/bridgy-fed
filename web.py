@@ -41,7 +41,6 @@ from common import (
 )
 import domains
 from domains import (
-    BLOG_REDIRECT_DOMAINS,
     DOMAIN_RE,
     DOMAINS,
     host_url,
@@ -143,6 +142,8 @@ class Web(User, Protocol):
     ''
     HTML_PROFILES = True
     ''
+    CHECK_FETCHED_IDS = False
+    "web pages are also loaded for link previews and to determine protocols, so their final URLs after redirects are often legitimately on other domains, eg URL shorteners. :meth:`models.Object.as1` handles redirects to other domains instead."
 
     has_redirects = ndb.BooleanProperty()
     ''
@@ -569,17 +570,7 @@ class Web(User, Protocol):
 
     @classmethod
     def native_id(cls, obj):
-        """Returns the fetched page's final URL, after redirects.
-
-        Our protocol bot users' internal blog redirects, eg
-        ``bsky.brid.gy/internal/snarfed.org/post`` to ``snarfed.org/post``, keep
-        the original id. :meth:`models.Object.as1` does the same thing.
-        """
-        if (obj.mf2 and Protocol.for_bridgy_subdomain(obj.key.id())
-                and util.domain_or_parent_in(obj.mf2.get('url'),
-                                             BLOG_REDIRECT_DOMAINS)):
-            return obj.key.id()
-
+        """Returns the fetched page's final URL, after redirects."""
         if obj.mf2:
             return obj.mf2.get('url')
 
