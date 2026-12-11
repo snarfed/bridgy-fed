@@ -2628,6 +2628,11 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
                 logger.warning(f'Object {obj.key.id()} changed protocol from {obj.source_protocol} to {cls.LABEL} ?!')
             obj.source_protocol = cls.LABEL
 
+        # Object.check_owner can't authorize changes to objects without owners
+        if (obj_as1 := obj.as1) and not as1.get_owner(obj_as1):
+            logger.info(f'Not storing {obj.key.id()} , {obj.type} has no owner')
+            return obj
+
         obj.put()
         return obj
 

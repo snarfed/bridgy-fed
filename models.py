@@ -1704,14 +1704,21 @@ class Object(AddRemoveMixin, StringIdModel):
                             or domain_from_link(key_id) != domain_from_link(url)):
                         obj['id'] = key_id
 
+            # bot user activities' actor/author and id/url
             if self.key and (proto := Protocol.for_bridgy_subdomain(self.key.id())):
                 if util.domain_or_parent_in(as1.get_owner(obj), BLOG_REDIRECT_DOMAINS):
                     logger.debug(f'overriding actor/author with {proto.bot_user_id()}')
                     obj['actor'] = obj['author'] = proto.bot_user_id()
+
                 if util.domain_or_parent_in(url or obj.get('id'),
                                             BLOG_REDIRECT_DOMAINS):
                     logger.debug(f'overriding id/url with {self.key.id()}')
                     obj['id'] = obj['url'] = self.key.id()
+
+            # otherwise, if no owner, default it to the user's domain
+            id = self.key.id() if self.key else obj.get('id')
+            if not as1.get_owner(obj) and (domain := domain_from_link(id)):
+                obj['author'] = domain
 
         elif self.nostr:
             obj = granary.nostr.to_as1(self.nostr)
@@ -1808,8 +1815,13 @@ class Object(AddRemoveMixin, StringIdModel):
         * Set/remove the activity label
         * Strip @context from as2 (we don't do LD) to save disk space
         * Block storing DMs, since they may contain secrets (eg passwords)
+        * Log objects without owners, since :meth:`check_owner` can't authorize them
         """
-        assert not as1.is_dm(self.as1), f"shouldn't store DM {self.key.id()}"
+        self_as1 = self.as1
+        assert not as1.is_dm(self_as1), f"shouldn't store DM {self.key.id()}"
+
+        if self_as1 and not as1.get_owner(self_as1):
+            logger.warning(f'Storing ownerless {as1.object_type(self_as1)} {self.key.id()}')
 
         if len(self.farcaster) > 1:
             for msg in self.farcaster:
@@ -1876,8 +1888,8 @@ class Object(AddRemoveMixin, StringIdModel):
         """Checks that a user is allowed to modify this object.
 
         Implements basic authorization for creates, updates, and deletes. If this
-        object has an ``author`` or ``actor``, ``authed_as`` must be one of them.
-        Actor objects are also owned by themselves.
+        object has owners, from :func:`granary.as1.get_owners`, ``authed_as``
+        must be one of them. Actor objects are also owned by themselves.
 
         https://www.w3.org/wiki/ActivityPub/Primer/Authentication_Authorization
 
@@ -1893,9 +1905,7 @@ class Object(AddRemoveMixin, StringIdModel):
         proto = self.owner_protocol()
         assert proto, self.source_protocol
         owners = [ids.normalize_user_id(id=owner, proto=proto)
-                  for owner in (as1.get_ids(self.as1, 'author')
-                                + as1.get_ids(self.as1, 'actor'))
-                  if owner]
+                  for owner in as1.get_owners(self.as1)]
         if self.type in as1.ACTOR_TYPES:
             owners.append(self.key.id())
 

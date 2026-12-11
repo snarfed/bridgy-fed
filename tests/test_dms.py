@@ -889,6 +889,7 @@ Hi! I'm a friendly bot that can help you bridge your account into the fediverse.
             'other:list': {
                 'objectType': 'collection',
                 'id': 'other:list',
+                'author': 'other:bob',
                 'displayName': 'Myy Listt',
                 'url': 'other:web:list',
             },
@@ -1057,6 +1058,7 @@ Hi! I'm a friendly bot that can help you bridge your account into the fediverse.
             'other:list': {
                 'objectType': 'collection',
                 'id': 'other:list',
+                'author': 'other:bob',
                 'displayName': 'Myy Listt',
                 'url': 'other:web:list',
             },

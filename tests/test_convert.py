@@ -28,6 +28,7 @@ COMMENT_AS2 = {
     'type': 'Note',
     'id': 'https://web.brid.gy/r/https://fake.com/123456',
     'url': 'https://web.brid.gy/r/https://fake.com/123456',
+    'attributedTo': 'https://web.brid.gy/user.com',
     'name': 'A ☕ reply',
     'content': '<p>A ☕ reply</p>',
     'contentMap': {'en': '<p>A ☕ reply</p>'},
@@ -523,7 +524,7 @@ A ☕ reply
     @patch.object(util.session, 'get', return_value=requests_response(HTML_NO_ID))
     def test_web_to_activitypub_collapsed_scheme(self, mock_get):
         """The GCP load balancer collapses // down to / in URL paths."""
-        self.make_user('user.com', cls=Web)
+        self.make_user('user.com', cls=Web, enabled_protocols=['activitypub'])
 
         Object(id='https://user.com/bar?baz=baj&biff',
                mf2=parse_mf2(HTML_NO_ID)['items'][0]).put()
@@ -604,7 +605,7 @@ A ☕ reply
 
     @patch.object(util.session, 'get', return_value=requests_response(HTML_NO_ID))
     def test_web_to_activitypub_object(self, mock_get):
-        self.make_user('user.com', cls=Web)
+        self.make_user('user.com', cls=Web, enabled_protocols=['activitypub'])
 
         url = 'https://user.com/bar?baz=baj&biff'
         Object(id=url, mf2=parse_mf2(HTML_NO_ID)['items'][0]).put()
@@ -620,7 +621,7 @@ A ☕ reply
     def test_web_to_activitypub_fetch(self, mock_get):
         mock_get.return_value = requests_response(HTML)  # protocol inference
         url = 'https://user.com/bar?baz=baj&biff'
-        self.make_user('user.com', cls=Web)
+        self.make_user('user.com', cls=Web, enabled_protocols=['activitypub'])
 
         Object(id=url, mf2=parse_mf2(HTML_NO_ID)['items'][0]).put()
 
@@ -647,7 +648,7 @@ A ☕ reply
     @patch.object(util.session, 'get', return_value=requests_response(HTML_NO_ID))
     def test_web_to_activitypub_url_decode(self, mock_get):
         """https://github.com/snarfed/bridgy-fed/issues/581"""
-        self.make_user('user.com', cls=Web)
+        self.make_user('user.com', cls=Web, enabled_protocols=['activitypub'])
         self.store_object(id='http://user.com/a#b',
                           mf2=parse_mf2(HTML_NO_ID)['items'][0])
 

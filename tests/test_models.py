@@ -1434,7 +1434,10 @@ class UserTest(TestCase):
         })))
 
     def test_reload_profile(self):
-        Fake.fetchable = {'fake:profile:user': {'new': 'stuff'}}
+        Fake.fetchable = {'fake:profile:user': {
+            'objectType': 'person',
+            'new': 'stuff',
+        }}
 
         user = self.make_user('fake:user', cls=Fake, obj_key=Object(id='fake:old').key)
 
@@ -1444,6 +1447,7 @@ class UserTest(TestCase):
         user = user.key.get()
         self.assertEqual(Object(id='fake:profile:user').key, user.obj_key)
         self.assertEqual({
+            'objectType': 'person',
             'id': 'fake:profile:user',
             'new': 'stuff',
         }, user.obj.as1)
@@ -1735,6 +1739,17 @@ class ObjectTest(TestCase):
 
         with self.assertRaises(Forbidden):
             Object.get_or_create('fake:foo', authed_as='fake:eve',
+                                 our_as1={'bar': 'biff'})
+
+    def test_get_or_create_auth_check_inner_object_owner(self):
+        Object(id='fake:update', source_protocol='fake', our_as1={
+            'objectType': 'activity',
+            'verb': 'update',
+            'object': {'id': 'fake:foo', 'author': 'fake:alice'},
+        }).put()
+
+        with self.assertRaises(Forbidden):
+            Object.get_or_create('fake:update', authed_as='fake:eve',
                                  our_as1={'bar': 'biff'})
 
     def test_get_or_create_auth_check_normalize_profile_id(self):
@@ -2255,6 +2270,18 @@ class ObjectTest(TestCase):
             },
         })
         self.assertEqual('z.com', obj.as1['id'])
+
+    def test_as1_from_mf2_no_author_uses_domain(self):
+        obj = Object(id='https://user.com/post', mf2={
+            'type': ['h-entry'],
+            'properties': {'content': ['foo']},
+        })
+        self.assertEqual({
+            'objectType': 'note',
+            'id': 'https://user.com/post',
+            'author': 'user.com',
+            'content': 'foo',
+        }, obj.as1)
 
     def test_as1_from_mf2_blog_redirect_domain_overrides_author_id(self):
         obj = Object(id='https://bsky.brid.gy/internal/snarfed.org/post', mf2={
@@ -3314,13 +3341,8 @@ cast_add_body { text: "hi" }
     def test_get_external_id_actor_type_not_authors_profile(self):
         """eg Bluesky feed generators, which are services with authors."""
         self.make_user('fake:alice', cls=Fake, obj_as1=ALICE_EXTERNAL_IDS_ACTOR)
-        ExplicitFake.fetchable = {
-            'efake:feed': {'objectType': 'service', 'author': 'efake:alice-ext'},
-        }
-
         for uri, expected in [
             ('efake:alice-ext', None),
-            ('efake:feed', 'efake:feed'),
         ]:
             with self.subTest(uri=uri):
                 feed = Object(id='fake:feed', source_protocol='fake', our_as1={

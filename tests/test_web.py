@@ -1800,7 +1800,7 @@ class WebTest(TestCase):
             '<a class="u-follow-of" href="https://mas.to/mr-biff"></a>')
 
         biff = self.as2_resp({
-                'objectType': 'Person',
+                'type': 'Person',
                 'id': 'https://mas.to/mr-biff',
                 'name': 'Mr. ☕ Biff',
                 'image': 'http://pic',

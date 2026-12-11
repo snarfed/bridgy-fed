@@ -1676,10 +1676,12 @@ class ActivityPubTest(TestCase):
                 'content': '☕ just a normal post',
             },
         })
+        expected_as1['object']['author'] = 'user.com'
         self.assert_object(REPOST_FULL['id'],
                            source_protocol='activitypub',
                            our_as1=expected_as1,
                            users=[self.foo_key],
+                           notify=[self.user.key],
                            type='share',
                            )
     def test_shared_inbox_repost_of_fediverse(self, mock_head, mock_get, mock_post):
@@ -4907,6 +4909,33 @@ class ActivityPubUtilsTest(TestCase):
         self.assertIsNone(ActivityPub.load('http://orig/123'))
         self.assertIsNone(Object.get_by_id('http://orig/123'))
         self.assertIsNone(Object.get_by_id('http://new/123'))
+
+    @patch.object(util.session, 'get', return_value=requests_response({
+        'type': 'Image',
+        'id': 'http://orig/123',
+        'url': 'http://orig/123.jpg',
+    }, content_type=as2.CONTENT_TYPE))
+    def test_load_ownerless_not_stored(self, _):
+        obj = ActivityPub.load('http://orig/123')
+        self.assertEqual({
+            'objectType': 'image',
+            'id': 'http://orig/123',
+            'url': 'http://orig/123.jpg',
+        }, obj.as1)
+        self.assertIsNone(Object.get_by_id('http://orig/123'))
+
+    @patch.object(util.session, 'get', return_value=requests_response({
+        'type': 'Note',
+        'id': 'http://orig/123',
+        'attributedTo': 'http://orig/alice',
+    }, content_type=as2.CONTENT_TYPE))
+    def test_load_owned_stored(self, _):
+        ActivityPub.load('http://orig/123')
+        self.assertEqual({
+            'objectType': 'note',
+            'id': 'http://orig/123',
+            'author': {'id': 'http://orig/alice'},
+        }, Object.get_by_id('http://orig/123').as1)
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response({'id': 'at://did:plc:eve/app.bsky.feed.post/123'},

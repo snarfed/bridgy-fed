@@ -280,12 +280,13 @@ class ProtocolTest(TestCase):
         assert ActivityPub.is_user_at_domain('user@web.brid.gy', allow_internal=True)
 
     def test_load(self):
-        Fake.fetchable['fake:foo'] = {'x': 'y'}
+        Fake.fetchable['fake:foo'] = {'x': 'y', 'author': 'fake:alice'}
 
         loaded = Fake.load('fake:foo')
         self.assertEqual({
             'id': 'fake:foo',
             'x': 'y',
+            'author': 'fake:alice',
         }, loaded.our_as1)
         self.assertFalse(loaded.changed)
         self.assertTrue(loaded.new)
@@ -444,9 +445,10 @@ class ProtocolTest(TestCase):
         self.store_object(id='fake:foo', our_as1={'content': 'stored'},
                           source_protocol='ui', users=[self.user.key])
 
-        Fake.fetchable['fake:foo'] = {'foo': 'bar'}
+        Fake.fetchable['fake:foo'] = {'foo': 'bar', 'author': 'fake:alice'}
         Fake.load('fake:foo', local=False)
-        self.assert_object('fake:foo', source_protocol='fake', our_as1={'foo': 'bar'})
+        self.assert_object('fake:foo', source_protocol='fake',
+                           our_as1={'foo': 'bar', 'author': 'fake:alice'})
         self.assertEqual(['fake:foo'], Fake.fetched)
 
     def test_load_remote_false_local_false_assert(self):
@@ -2405,6 +2407,7 @@ class ProtocolReceiveTest(TestCase):
         post_as1 = Fake.fetchable['fake:post'] = {
             'id': 'fake:post',
             'objectType': 'note',
+            'author': 'fake:user',
             'content': 'foo',
         }
 
