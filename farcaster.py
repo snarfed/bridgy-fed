@@ -223,8 +223,7 @@ class Farcaster(User, Protocol):
         """Returns an object's native ``farcaster://`` id."""
         if obj.farcaster:
             msg = Message.FromString(obj.farcaster[0])
-            hash = (None if msg.data != MESSAGE_TYPE_USER_DATA_ADD
-                    else msg.hash.hex())
+            hash = None if msg.data.type == MESSAGE_TYPE_USER_DATA_ADD else msg.hash
             return granary.farcaster.uri(msg.data.fid, hash=hash)
 
     @classmethod

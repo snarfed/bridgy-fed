@@ -204,6 +204,27 @@ cast_add_body { text: "hello world" }
         mock_stub.return_value.GetUserDataByFid.assert_called_once_with(
             FidRequest(fid=123))
 
+    def test_load_cast(self, mock_stub):
+        msg = message("""
+type: MESSAGE_TYPE_CAST_ADD
+cast_add_body { text: "hello world" }
+""")
+        mock_stub.return_value.GetCast.return_value = msg
+
+        id = f'farcaster://123/0x{msg.hash.hex()}'
+        obj = Farcaster.load(id)
+        self.assertEqual([msg.SerializeToString()], obj.farcaster)
+        self.assertEqual(obj, Object.get_by_id(id))
+
+    def test_load_user_data(self, mock_stub):
+        msg = user_data_message(123, 'USER_DATA_TYPE_USERNAME', 'alice')
+        mock_stub.return_value.GetUserDataByFid.return_value = \
+            MessagesResponse(messages=[msg])
+
+        obj = Farcaster.load('farcaster://123')
+        self.assertEqual([msg.SerializeToString()], obj.farcaster)
+        self.assertEqual(obj, Object.get_by_id('farcaster://123'))
+
     def test_load_cast_returns_other_cast(self, mock_stub):
         mock_stub.return_value.GetCast.return_value = message("""
 type: MESSAGE_TYPE_CAST_ADD
