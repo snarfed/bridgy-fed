@@ -779,21 +779,21 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
             return None
 
         # TODO: require profile for more protocols? all?
-        if not self.obj or not self.obj.as1:
+        if not self.obj or not (obj_as1 := self.obj.as1):
             return None
 
-        if self.obj.as1.get('bridgeable') is False:  # FEP-0036
+        if obj_as1.get('bridgeable') is False:  # FEP-0036
             return 'opt-out'
 
-        if self.REQUIRES_AVATAR and not self.obj.as1.get('image'):
+        if self.REQUIRES_AVATAR and not obj_as1.get('image'):
             return 'requires-avatar'
 
-        name = self.obj.as1.get('displayName')
+        name = obj_as1.get('displayName')
         if self.REQUIRES_NAME and (not name or name in (self.handle, self.key.id())):
             return 'requires-name'
 
         if self.REQUIRES_OLD_ACCOUNT:
-            if published := self.obj.as1.get('published'):
+            if published := obj_as1.get('published'):
                 try:
                     published_dt = util.parse_iso8601(published)
                     if not published_dt.tzinfo:
@@ -805,11 +805,11 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
 
         # https://swicg.github.io/miscellany/#movedTo
         # https://docs.joinmastodon.org/spec/activitypub/#as
-        if self.obj.as1.get('movedTo'):
+        if obj_as1.get('movedTo'):
             return 'moved'
 
-        summary = html_to_text(self.obj.as1.get('summary', ''), ignore_links=True)
-        name = html_to_text(self.obj.as1.get('displayName', ''), ignore_links=True)
+        summary = html_to_text(obj_as1.get('summary', ''), ignore_links=True)
+        name = html_to_text(obj_as1.get('displayName', ''), ignore_links=True)
 
         # #nobridge overrides enabled_protocols
         if '#nobridge' in summary or '#nobridge' in name:
@@ -829,7 +829,7 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
         if self.enabled_protocols:
             return None
 
-        if not as1.is_public(self.obj.as1, unlisted=False):
+        if not as1.is_public(obj_as1, unlisted=False):
             return 'private'
 
         # enabled_protocols overrides #nobot
