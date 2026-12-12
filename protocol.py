@@ -806,7 +806,7 @@ class Protocol:
                 and not as1.get_rel_links(base_obj, rels=('canonical',))
                 and not PROTOCOLS['ui'].owns_id(orig_id)
                 and not cls.is_blocklisted(orig_id)):
-            obj.our_as1 = copy.deepcopy(obj.as1)
+            obj.our_as1 = obj.as1
             base_obj = as1.get_object(obj.our_as1) if is_crud else obj.our_as1
             base_obj['urls'] = (util.get_list(base_obj, 'urls')
                                 or util.get_list(base_obj, 'url'))
@@ -821,7 +821,7 @@ class Protocol:
                 and PROTOCOLS.get(obj.source_protocol) != cls
                 and Protocol.for_bridgy_subdomain(id) not in DOMAINS):
             if obj.our_as1 is orig_our_as1:
-                obj.our_as1 = copy.deepcopy(obj.as1)
+                obj.our_as1 = obj.as1
             actor = as1.get_object(obj.our_as1) if is_crud else obj.our_as1
 
             # render profile bio to HTML. MUST be before add_source_links,
@@ -890,11 +890,11 @@ class Protocol:
         assert obj and obj.as1
         assert from_user
 
-        if obj.as1 is not obj.our_as1:
-            obj.our_as1 = copy.deepcopy(obj.as1)
+        if not obj.our_as1:
+            obj.our_as1 = obj.as1
 
-        actor = (as1.get_object(obj.as1) if obj.type in as1.CRUD_VERBS
-                 else obj.as1)
+        actor = (as1.get_object(obj.our_as1) if obj.type in as1.CRUD_VERBS
+                 else obj.our_as1)
         actor.setdefault('objectType', 'person')
 
         orig_summary = actor.setdefault('summary', '')
@@ -1538,6 +1538,9 @@ class Protocol:
                                             source_protocol=obj.source_protocol,
                                             authed_as=actor, users=[from_user.key],
                                             deleted=False)
+            # include the stored object's extra_as1 etc. post and update
+            # activities aren't stored, so this only changes the in-memory copy.
+            obj.our_as1 = {**obj.as1, 'object': crud_obj.as1}
 
         actor = as1.get_object(obj.as1, 'actor')
         actor_id = actor.get('id')

@@ -1631,9 +1631,13 @@ class ATProto(User, Protocol):
           obj (models.Object): user's actor/profile object
           from_user (models.User): user (actor) this activity/object is from
         """
+        if not obj.our_as1:
+            obj.our_as1 = obj.as1
+
         def get_actor():
-            return (as1.get_object(obj.as1) if obj.as1.get('verb') in as1.CRUD_VERBS
-                    else obj.as1)
+            return (as1.get_object(obj.our_as1)
+                    if obj.our_as1.get('verb') in as1.CRUD_VERBS
+                    else obj.our_as1)
 
         actor = get_actor()
         summary = actor.get('summary', '')

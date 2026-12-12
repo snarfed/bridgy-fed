@@ -1645,7 +1645,8 @@ class Object(AddRemoveMixin, StringIdModel):
         *WARNING*: this is expensive! And not cached.
 
         Returns:
-          dict: AS1 object, or None if we have no data to convert
+          dict: AS1 object, or None if we have no data to convert. Always a new
+          copy, not shared with this object's properties, so callers may modify it.
         """
         from protocol import Protocol
 
@@ -1661,7 +1662,7 @@ class Object(AddRemoveMixin, StringIdModel):
                     use_urls_as_ids(inner)
 
         if self.our_as1:
-            obj = self.our_as1
+            obj = copy.deepcopy(self.our_as1)
             if self.source_protocol == 'web':
                 use_urls_as_ids(obj)
 
@@ -1748,17 +1749,19 @@ class Object(AddRemoveMixin, StringIdModel):
            as1.prefix_urls(obj, 'image', IMAGE_PROXY_URL_BASE)
 
         if self.extra_as1:
+            extra = copy.deepcopy(self.extra_as1)
+
             # merge in extra urls below, eg profile links, instead of overwriting
             urls = util.get_list(obj, 'urls') or util.get_list(obj, 'url')
 
             context = util.get_list(obj, '@context')
-            obj.update(self.extra_as1)
+            obj.update(extra)
             if context:
-                for val in util.get_list(self.extra_as1, '@context'):
+                for val in util.get_list(extra, '@context'):
                     util.add(context, val)
                 obj['@context'] = context
 
-            if extra_urls := util.get_list(self.extra_as1, 'urls'):
+            if extra_urls := util.get_list(extra, 'urls'):
                 obj['urls'] = as1.merge_urls(urls, extra_urls)
 
         return obj
@@ -2509,7 +2512,7 @@ class Object(AddRemoveMixin, StringIdModel):
             return
 
         logger.debug(f'Normalizing ids for {self.key.id()}')
-        outer_obj = copy.deepcopy(self.as1)
+        outer_obj = self.as1
         inner_objs = as1.get_objects(outer_obj)
         replaced = False
 

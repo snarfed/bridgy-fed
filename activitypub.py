@@ -1,6 +1,5 @@
 """ActivityPub protocol implementation."""
 from base64 import b64decode, b64encode, urlsafe_b64decode, urlsafe_b64encode
-import copy
 from datetime import datetime, timedelta, UTC
 from email.utils import parsedate_to_datetime
 from functools import partial
@@ -993,7 +992,7 @@ class ActivityPub(User, Protocol):
         ret = user.deliver(move, from_user=user, to_proto=cls)
 
         # set the bridged actor's alsoKnownAs, movedTo
-        user.obj.our_as1 = copy.deepcopy(user.obj.as1)
+        user.obj.our_as1 = user.obj.as1
         user.obj.our_as1['movedTo'] = to_user_id
         util.add(user.obj.our_as1.setdefault('alsoKnownAs', []), to_user_id)
         user.obj.put()

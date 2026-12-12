@@ -284,7 +284,6 @@ class ProtocolTest(TestCase):
 
         loaded = Fake.load('fake:foo')
         self.assertEqual({
-            'id': 'fake:foo',
             'x': 'y',
             'author': 'fake:alice',
         }, loaded.our_as1)
@@ -299,10 +298,7 @@ class ProtocolTest(TestCase):
         self.store_object(id='fake:foo', our_as1={'x': 'y'})
 
         loaded = Fake.load('fake:foo')
-        self.assertEqual({
-            'id': 'fake:foo',
-            'x': 'y',
-        }, loaded.our_as1)
+        self.assertEqual({'x': 'y'}, loaded.our_as1)
         self.assertFalse(loaded.changed)
         self.assertFalse(loaded.new)
 
@@ -364,10 +360,7 @@ class ProtocolTest(TestCase):
         Fake.fetchable['fake:foo'] = {'content': 'new'}
 
         loaded = Fake.load('fake:foo', remote=True)
-        self.assertEqual({
-            'id': 'fake:foo',
-            'content': 'new',
-        }, loaded.our_as1)
+        self.assertEqual({'content': 'new'}, loaded.our_as1)
         self.assertTrue(loaded.changed)
         self.assertFalse(loaded.new)
         self.assertEqual(['fake:foo'], Fake.fetched)
@@ -499,7 +492,7 @@ class ProtocolTest(TestCase):
             obj.put()
 
         loaded = Fake.load('fake:foo')
-        self.assertEqual({'fetched': 'x', 'id': 'fake:foo'}, loaded.our_as1)
+        self.assertEqual({'fetched': 'x'}, loaded.our_as1)
 
     def test_load_refresh_false(self):
         Fake.fetchable['fake:foo'] = {'fetched': 'x'}
@@ -3507,6 +3500,43 @@ class ProtocolReceiveTest(TestCase):
             ('other:bob:target', update_as1),
         ], OtherFake.sent)
 
+    def test_update_post_includes_stored_extra_as1(self):
+        self.make_followers()
+
+        orig_as1 = {
+            'id': 'fake:post',
+            'objectType': 'note',
+            'author': 'fake:user',
+            'content': 'foo',
+        }
+        self.store_object(id='fake:post', our_as1=orig_as1, source_protocol='fake',
+                          extra_as1={'preview': {'url': 'http://a.example/'}},
+                          copies=[Target(uri='other:post', protocol='other')])
+
+        update_as1 = {
+            'id': 'fake:update',
+            'objectType': 'activity',
+            'verb': 'update',
+            'actor': 'fake:user',
+            'object': {
+                **orig_as1,
+                'content': 'bar',
+            },
+        }
+        self.assertEqual(('OK', 202), Fake.receive_as1(update_as1))
+
+        expected = {
+            **update_as1,
+            'object': {
+                **update_as1['object'],
+                'preview': {'url': 'http://a.example/'},
+            },
+        }
+        self.assertEqual([
+            ('other:alice:target', expected),
+            ('other:bob:target', expected),
+        ], OtherFake.sent)
+
     def test_update_post_bare_object(self):
         self.make_followers()
 
@@ -4205,7 +4235,6 @@ class ProtocolReceiveTest(TestCase):
         }))
 
         self.assert_object('other:carol', source_protocol='other', our_as1={
-            'id': 'other:carol',
             'objectType': 'person',
             'displayName': 'Carol',
         })
@@ -4235,7 +4264,6 @@ class ProtocolReceiveTest(TestCase):
         }))
 
         self.assert_object('other:carol', source_protocol='other', our_as1={
-            'id': 'other:carol',
             'objectType': 'person',
             'displayName': 'Carol',
         })

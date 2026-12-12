@@ -2009,6 +2009,30 @@ class ObjectTest(TestCase):
         obj = Object(as2={'foo': 'bar'}, extra_as1={'x': 'y'})
         self.assertEqual({'foo': 'bar', 'x': 'y'}, obj.as1)
 
+    def test_as1_doesnt_modify_our_as1_or_extra_as1(self):
+        obj = Object(id='http://a.example/post', source_protocol='web', our_as1={
+            'objectType': 'note',
+            'url': 'http://a.example/post',
+            'author': {'url': 'http://a.example/'},
+        }, extra_as1={
+            'summary': 'extra',
+            'alsoKnownAs': ['http://b.example/'],
+        })
+
+        got = obj.as1
+        got['content'] = 'foo'
+        got['alsoKnownAs'].append('http://c.example/')
+
+        self.assertEqual({
+            'objectType': 'note',
+            'url': 'http://a.example/post',
+            'author': {'url': 'http://a.example/'},
+        }, obj.our_as1)
+        self.assertEqual({
+            'summary': 'extra',
+            'alsoKnownAs': ['http://b.example/'],
+        }, obj.extra_as1)
+
     def test_as1_from_as2_protocol_bot_user(self):
         self.assert_equals({
             'objectType': 'service',

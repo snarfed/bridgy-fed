@@ -1,5 +1,4 @@
 """UI pages."""
-import copy
 from datetime import timedelta
 from functools import wraps
 import html
@@ -1026,7 +1025,7 @@ def render_embed(obj):
     if not obj.as1:
         return ''
 
-    obj_as1 = copy.deepcopy(obj.as1)
+    obj_as1 = obj.as1
     to_hydrate = [obj_as1]
 
     # load quoted posts
@@ -1038,7 +1037,7 @@ def render_embed(obj):
             logger.info(f'loaded quoted post {id}')
             quoted = proto.load(id, raise_=False)
             if quoted and quoted.as1:
-                attachments[i] = copy.deepcopy(quoted.as1)
+                attachments[i] = quoted.as1
                 to_hydrate.append(attachments[i])
 
     if attachments:
@@ -1055,7 +1054,7 @@ def render_embed(obj):
             profile_id = ids.profile_id(id=author['id'], proto=proto)
             profile = proto.load(profile_id, raise_=False)
             if profile and profile.as1:
-                elem['author'] = author = copy.deepcopy(profile.as1)
+                elem['author'] = author = profile.as1
 
         if not author.get('displayName') and author.get('username'):
             author['displayName'] = author.pop('username')
