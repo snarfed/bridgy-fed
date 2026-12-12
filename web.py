@@ -1035,7 +1035,6 @@ def poll_feed(user, feed_url, rel_type):
     return activities[:MAX_FEED_ITEMS_PER_POLL]
 
 
-@app.post(f'/queue/poll-feed')
 @cloud_tasks_only(log=None)
 def poll_feed_task():
     """Task handler for polling a :class:`Web` user's feed.
@@ -1124,7 +1123,6 @@ def poll_feed_task():
     return 'OK', status
 
 
-@app.post('/queue/webmention')
 @cloud_tasks_only(log=None)
 def webmention_task():
     """Handles inbound webmention task.
