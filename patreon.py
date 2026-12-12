@@ -13,7 +13,7 @@ import oauth_dropins.patreon
 from oauth_dropins.patreon import Membership, parse_membership, PatreonAuth
 from requests_oauth2client import BearerToken, OAuth2Client
 from webutil import util
-from webutil.flask_util import error, flash
+from webutil.flask_util import cloud_tasks_only, error, flash
 from webutil.util import json_dumps
 
 from common import FlashErrors
@@ -69,6 +69,7 @@ def link(auth, users, overwrite=False):
         flash(f'Linked {", ".join(linked)} to Patreon.')
 
 
+@cloud_tasks_only()
 def sync():
     """Syncs Patreon members' memberships and their users' ``is_donor``.
 
