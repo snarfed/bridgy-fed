@@ -2524,6 +2524,15 @@ cast_add_body {
         with self.assertRaises(AssertionError):
             Object(id=NPUB_URI, source_protocol='nostr').put()
 
+    def test_put_did_requires_raw(self):
+        Object(id='did:plc:user', raw=DID_DOC).put()
+
+        with self.assertRaises(AssertionError):
+            Object(id='did:plc:user', source_protocol='atproto').put()
+
+        with self.assertRaises(AssertionError):
+            Object(id='did:web:user.com', copies=[Target(uri='fake:user', protocol='fake')]).put()
+
     def test_put_blocklisted_id(self):
         Object(id='asdf foo').put()  # ok, no source protocol
         Object(id='fake:foo', source_protocol='fake').put()  # ok, valid id

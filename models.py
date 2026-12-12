@@ -1818,13 +1818,18 @@ class Object(AddRemoveMixin, StringIdModel):
         * Set/remove the activity label
         * Strip @context from as2 (we don't do LD) to save disk space
         * Block storing DMs, since they may contain secrets (eg passwords)
+        * Require DIDs to have their DID docs in raw
         * Log objects without owners, since :meth:`check_owner` can't authorize them
         """
         self_as1 = self.as1
-        assert not as1.is_dm(self_as1), f"shouldn't store DM {self.key.id()}"
+        id = self.key.id()
+        assert not as1.is_dm(self_as1), f"shouldn't store DM {id}"
+
+        if id.startswith('did:'):
+            assert self.raw, f'DID {id} has no raw'
 
         if self_as1 and not as1.get_owner(self_as1):
-            logger.warning(f'Storing ownerless {as1.object_type(self_as1)} {self.key.id()}')
+            logger.warning(f'Storing ownerless {as1.object_type(self_as1)} {id}')
 
         if len(self.farcaster) > 1:
             for msg in self.farcaster:
@@ -1841,7 +1846,7 @@ class Object(AddRemoveMixin, StringIdModel):
         # internal objects are authored by a user on another protocol, so we need
         # their key to know which
         if self.source_protocol == 'ui':
-            assert self.users, f'internal object {self.key.id()} has no users'
+            assert self.users, f'internal object {id} has no users'
 
         def check_id(id, proto):
             if proto in (None, 'ui'):
@@ -1866,7 +1871,7 @@ class Object(AddRemoveMixin, StringIdModel):
                         # here, or before.
                         raise ValueError(f'at:// URI ids must have DID repos; got {id}')
 
-        check_id(self.key.id(), self.source_protocol)
+        check_id(id, self.source_protocol)
         for target in self.copies:
             check_id(target.uri, target.protocol)
 
