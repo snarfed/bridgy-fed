@@ -5,6 +5,7 @@ from functools import cached_property, lru_cache
 import itertools
 import json
 import logging
+import marshal
 import re
 from threading import Lock
 from urllib.parse import quote, urlparse
@@ -1638,17 +1639,40 @@ class Object(AddRemoveMixin, StringIdModel):
     # labels = ndb.StringProperty(repeated=True,
     #                             choices=('activity', 'feed', 'notification', 'user'))
 
+    _as1_cache = None
+    'marshalled bytes of the cached :attr:`as1` result'
+    _as1_cache_fingerprint = None
+    'marshalled bytes of the data properties that :attr:`as1` was cached from'
+
     @property
     def as1(self):
         """This object's AS1, converted from whichever protocol data we have.
 
-        *WARNING*: this is expensive! And not cached.
+        This is called often, and it can be expensive. We cache the result in this
+        instance, in :attr:`_as1_cache`, keyed on a snapshot of its data properties
+        in :attr:`_as1_cache_fingerprint`, so the cache catches in-place
+        modifications too.
 
         Returns:
           dict: AS1 object, or None if we have no data to convert. Always a new
           copy, not shared with this object's properties, so callers may modify it.
         """
         from protocol import Protocol
+
+        # check cache first. these fields all contribute to the as1 conversion result
+        fingerprint = marshal.dumps((
+            self.as2,
+            self.bsky,
+            self.extra_as1,
+            self.farcaster,
+            self.key.id() if self.key else None,
+            self.mf2,
+            self.nostr,
+            self.our_as1,
+            self.source_protocol,
+        ))
+        if fingerprint == self._as1_cache_fingerprint:
+            return marshal.loads(self._as1_cache)
 
         def use_urls_as_ids(obj):
             """If id field is missing or not a URL, use the url field."""
@@ -1763,6 +1787,12 @@ class Object(AddRemoveMixin, StringIdModel):
 
             if extra_urls := util.get_list(extra, 'urls'):
                 obj['urls'] = as1.merge_urls(urls, extra_urls)
+
+        # marshal to bytes instead of storing the object dict directly
+        # because unmarshalling is 2-3x as fast as deepcopy, and safer
+        # since the stored dict can't accidentally be mutated
+        self._as1_cache = marshal.dumps(obj)
+        self._as1_cache_fingerprint = fingerprint
 
         return obj
 

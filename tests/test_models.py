@@ -17,6 +17,7 @@ from google.cloud import ndb
 from google.cloud.ndb import tasklets
 from google.cloud.tasks_v2.types import Task
 from google.protobuf import text_format
+from granary import as2
 from granary.bluesky import NO_UNAUTHENTICATED_LABEL
 from granary.generated.farcaster.request_response_pb2 import MessagesResponse
 from granary.tests.test_farcaster import message, user_data_message
@@ -2032,6 +2033,42 @@ class ObjectTest(TestCase):
             'summary': 'extra',
             'alsoKnownAs': ['http://b.example/'],
         }, obj.extra_as1)
+
+    @patch('granary.as2.to_as1', wraps=as2.to_as1)
+    def test_as1_cached(self, mock_to_as1):
+        obj = Object(id='http://a.example/post', as2={
+            'type': 'Note',
+            'content': 'foo',
+        })
+        expected = {
+            'objectType': 'note',
+            'id': 'http://a.example/post',
+            'content': 'foo',
+        }
+
+        got = obj.as1
+        self.assertEqual(expected, got)
+        got['content'] = 'bar'
+        num_calls = mock_to_as1.call_count
+
+        self.assertEqual(expected, obj.as1)
+        self.assertEqual(num_calls, mock_to_as1.call_count)
+
+    def test_as1_cache_invalidated_by_data_changes(self):
+        obj = Object(id='http://a.example/post', as2={
+            'type': 'Note',
+            'content': 'foo',
+        })
+        self.assertEqual('foo', obj.as1['content'])
+
+        obj.as2['content'] = 'bar'
+        self.assertEqual('bar', obj.as1['content'])
+
+        obj.as2 = {'type': 'Note', 'content': 'baz'}
+        self.assertEqual('baz', obj.as1['content'])
+
+        obj.extra_as1 = {'summary': 'biff'}
+        self.assertEqual('biff', obj.as1['summary'])
 
     def test_as1_from_as2_protocol_bot_user(self):
         self.assert_equals({
