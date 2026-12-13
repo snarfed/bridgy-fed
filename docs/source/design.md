@@ -45,9 +45,11 @@ At a high level, Bridgy Fed consists of three services and a task queue. The ser
 
 ## Services
 
-* `frontend` (aka `default`) is the external-facing frontend that serves most HTTP requests from the internet. This includes the [fed.brid.gy](https://fed.brid.gy/) web site, Webfinger, ActivityPub actors and inboxes and collections, the `/convert/...` endpoint that converts objects between protocols and data formats, most [AT Protocol XRPC methods](https://atproto.com/specs/xrpc), and more.
-* `router` is the [activity router](https://fed.brid.gy/docs#router). It receives events and activities from each protocol, handles them, and sends them back out to other protocols. These are all tasks sent to it by the task queue as HTTP requests.
-* `hub` is a special, single-instance service that serves and consumes the [Bluesky firehose](https://docs.bsky.app/docs/advanced-guides/firehose) (`com.atproto.sync.subscribeRepos`), Nostr relays, etc. These are all long-lived WebSocket connections, so this service is manually scaled and only runs on a single instance.
+* `frontend` runs on [Cloud Run](https://cloud.google.com/run). It's the external-facing frontend that serves most HTTP requests from the internet. This includes the [fed.brid.gy](https://fed.brid.gy/) web site, Webfinger, ActivityPub actors and inboxes and collections, the `/convert/...` endpoint that converts objects between protocols and data formats, most [AT Protocol XRPC methods](https://atproto.com/specs/xrpc), and more.
+* `router` runs on [App Engine Flex](https://cloud.google.com/appengine/docs/flexible/). It's the [activity router](https://fed.brid.gy/docs#router). It receives events and activities from each protocol, handles them, and sends them back out to other protocols. These are all tasks sent to it by the task queue as HTTP requests.
+* `hub` runs on App Engine Flex. It's a special, single-instance service that serves and consumes the [Bluesky firehose](https://docs.bsky.app/docs/advanced-guides/firehose) (`com.atproto.sync.subscribeRepos`), Nostr relays, etc. These are all long-lived WebSocket connections, so this service is manually scaled and only runs on a single instance.
+
+Our external load balancer, configured in `url-map.yaml`, sends incoming HTTP requests to `frontend`, except firehose and other `hub` endpoints, which it sends to `hub`. App Engine [dispatch rules](https://cloud.google.com/appengine/docs/flexible/reference/dispatch-yaml) in `dispatch.yaml` send task queue and cron requests, `/queue/*` and `/cron/*`, to `router`. See section 1.2 of the [threat model](threat-model.md) for more on trust boundaries and how internal endpoints are authenticated.
 
 `frontend` and `hub` are somewhat latency sensitive. `frontend` serves external HTTP requests, which we always want to be relatively low latency. `hub` is a single runtime, on a single instance, and our firehose subscriber in particular has to be a single thread, since it consumes the firehose over a single WebSocket connection. `frontend` and `hub` both handle incoming requests and events synchronously, so they need to scale with incoming traffic and firehose volume.
 
@@ -64,12 +66,13 @@ The three main task queues are:
 
 Bridgy Fed runs on Google Cloud. The key services it uses are:
 
-* [App Engine](https://cloud.google.com/appengine/) for serving and compute
+* [Cloud Run](https://cloud.google.com/run) and [App Engine](https://cloud.google.com/appengine/) for serving and compute
 * [Datastore](https://cloud.google.com/datastore/) as the database
 * [Tasks](https://cloud.google.com/tasks/) to enqueue and trigger background tasks
+* [Memorystore](https://cloud.google.com/memorystore) memcache for caching, rate limiting, and other ephemeral data
 * [DNS](https://cloud.google.com/dns/) for `brid.gy` and all subdomains, so that it can automatically create the multi-level `_atproto` TXT records for [AT Protocol handles](https://atproto.com/specs/handle#handle-resolution)
 
-Google Cloud is priced competitively with the other hyperscalers and major cloud providers, [but it's not cheap](https://github.com/snarfed/bridgy-fed/issues/1149). As of Feb 2025, we spend roughly $.015 per user per month, $.001 per bridged activity. (Overlapping, not additive.) We could find cheaper raw compute and storage elsewhere, but we wouldn't get any of the other GCP services that we use, or the high end hardware ops, devops/SREs, security, etc. We could do all of that ourselves, with open source tools, but we wouldn't do them nearly as well, and they would take a lot of time away from developing Bridgy Fed itself. (There's also lock-in - migrating would be a big project - but that's a lesser concern.)
+Google Cloud is priced competitively with the other hyperscalers and major cloud providers, [but it's not cheap](https://github.com/snarfed/bridgy-fed/issues/1149). As of Dec 2026, we spend roughly $.03-$.05 per user per month, $.001 per bridged activity. (Overlapping, not additive.) We could find cheaper raw compute and storage elsewhere, but we wouldn't get any of the other GCP services that we use, or the high end hardware ops, devops/SREs, security, etc. We could do all of that ourselves, with open source tools, but we wouldn't do them nearly as well, and they would take a lot of time away from developing Bridgy Fed itself. (There's also lock-in - migrating would be a big project - but that's a lesser concern.)
 
 
 # Data model

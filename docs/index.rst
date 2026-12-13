@@ -265,6 +265,114 @@ Here’s how set up the load balancer:
 
    https://console.cloud.google.com/net-services/loadbalancing/details/httpAdvanced/bridgy-fed?project=bridgy-federated
 
+To move a subdomain onto the load balancer:
+
+.. code:: sh
+
+   gcloud dns --project=brid-gy record-sets delete --zone brid-gy x.brid.gy --type A
+   gcloud dns --project=brid-gy record-sets delete --zone brid-gy x.brid.gy --type AAAA
+   gcloud dns --project=brid-gy record-sets create x.brid.gy. --type=CNAME --zone=brid-gy --rrdatas=ghs.googlehosted.com. --ttl=10800
+
+…and to move it back to Cloud Run (`check first that CR has a domain
+mapping for
+it! <https://console.cloud.google.com/run/detail/us-central1/frontend/networking?project=bridgy-federated>`__):
+
+.. code:: sh
+
+   gcloud dns --project=brid-gy record-sets delete --zone=brid-gy x.brid.gy. --type=CNAME
+   gcloud dns --project=brid-gy record-sets create --zone brid-gy x.brid.gy --type A --rdatas 136.68.247.97
+   gcloud dns --project=brid-gy record-sets create --zone brid-gy x.brid.gy --type AAAA --rdatas 2600:1901:0:584a::
+
+IPv6
+----
+
+We can *receive* requests over IPv6, via the load balancer, but we can’t
+currently *send* requests to IPv6 addresses. None of our three serving
+environments support outbound IPv6 to the public internet:
+
+- **Cloud Run** (``frontend``): Direct VPC egress supports `dual-stack
+  subnets <https://docs.cloud.google.com/run/docs/configuring/vpc-dual-stack-subnet>`__,
+  but only with *internal* IPv6: “Cloud Run services and jobs can only
+  send IPv6 traffic through a subnet that uses internal IPv6 addresses.”
+  Internal IPv6 can’t reach the internet without NAT66, and `Cloud
+  NAT <https://docs.cloud.google.com/nat/docs/overview>`__ only
+  translates IPv4 to IPv4 and IPv6 to IPv4, not IPv6 to IPv6. `Google’s
+  IPv6 support
+  matrix <https://docs.cloud.google.com/vpc/docs/ipv6-support>`__ also
+  lists Cloud Run as internal IPv6 only.
+- **App Engine Standard** (``bounce``): Same as Cloud Run.
+  `Dual-stack <https://docs.cloud.google.com/appengine/docs/standard/vpc-dual-stack-subnet>`__
+  is only available with `Direct VPC
+  egress <https://docs.cloud.google.com/appengine/docs/standard/vpc-direct-vpc>`__,
+  which would replace our Serverless VPC Access connector, is “available
+  only by invitation in certain regions,” and has the same internal-only
+  IPv6 limitation.
+- **App Engine Flexible** (``router``, ``hub``): No IPv6 support is
+  documented at all. The `network`` settings in
+  ``app.yaml <https://docs.cloud.google.com/appengine/docs/flexible/reference/app-yaml#network_settings>`__
+  don’t include a stack type, and App Engine isn’t in the `IPv6 support
+  matrix <https://docs.cloud.google.com/vpc/docs/ipv6-support>`__. Flex
+  VMs are Compute Engine VMs, but App Engine creates them, so we can’t
+  configure their network interfaces as dual-stack.
+
+Also, any IPv6 subnet requires a `custom mode VPC
+network <https://docs.cloud.google.com/vpc/docs/subnets>`__, and our
+``default`` network is auto mode. `Switching to custom
+mode <https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks#switch-network-mode>`__
+is harmless but one-way.
+
+`Compute Engine VMs do support dual-stack with external
+IPv6 <https://docs.cloud.google.com/vpc/docs/ipv6-support>`__, so one
+solution would be a small proxy VM that all of our services reach over
+its internal IPv4 address in our VPC, which then connects out to the
+internet over IPv6. Too much complexity to be worth it right now though.
+
+Publishing lexicons
+-------------------
+
+Here’s how we `publish our
+lexicons <https://atproto.com/specs/lexicon#lexicon-publication-and-resolution>`__,
+right now just
+`gy.brid.record <https://github.com/snarfed/bridgy-fed/blob/main/lexicons/gy/brid/record.json>`__:
+
+.. code:: py
+
+   # create DID
+   did_plc = arroba.did.create_plc('lexicon.brid.gy', pds_url=ATProto.DEFAULT_TARGET)
+   did_plc  # did:plc:zyborkzwgpcu772incnjkiyf
+   Object.get_or_create(did_plc.did, raw=did_plc.doc, authed_as=did_plc)
+
+   handle = 'lexicon.brid.gy'
+   ATProto.set_dns(handle=handle, did=did_plc.did)
+
+   # create repo
+   from arroba.repo import Repo, Write
+
+   repo = Repo.create(arroba.server.storage, did_plc.did, handle=handle,
+                      signing_key=did_plc.signing_key, rotation_key=did_plc.rotation_key)
+
+   # create DNS _lexicon.brid.gy
+   https://console.cloud.google.com/net-services/dns/zones/brid-gy/details?project=brid-gy
+   TXT did={did}
+
+   # generate record, validate, store as com.atproto.lexicon.schema/gy.brid.record
+   with open('/Users/ryan/src/bridgy-fed/lexicons/gy/brid/record.json') as f:
+     lex = json.load(f)
+
+   lex["$type"] = "com.atproto.lexicon.schema"
+
+
+   with open('/Users/ryan/src/atproto/lexicons/com/atproto/lexicon/schema.json') as f:
+     lexicons = [json.load(f)]
+
+   from lexrpc.client import Client
+   client = Client(lexicons=lexicons)
+   client.validate('com.atproto.lexicon.schema', 'record', lex)
+
+   arroba.server.storage.commit(
+     repo, [Write(action=Action.CREATE, record=lex,
+            collection='com.atproto.lexicon.schema', rkey='gy.brid.record')])
+
 GCP Artifact Registry cleanup policies
 --------------------------------------
 

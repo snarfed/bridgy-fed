@@ -89,7 +89,7 @@ master_doc = 'index'
 
 # General information about the project.
 project = 'Bridgy Fed'
-copyright = '2017-2025, Ryan Barrett and contributors'
+copyright = '2017-2026, Ryan Barrett and contributors'
 author = 'Ryan Barrett'
 
 # The version info for the project you're documenting, acts as replacement for
