@@ -1,5 +1,5 @@
 """Single-instance hub for long-lived server and subscription connections."""
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from ipaddress import ip_address, ip_network
 import logging
@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import threading
 from threading import Thread, Timer
+from zoneinfo import ZoneInfo
 
 from arroba import firehose, xrpc_sync
 from arroba.datastore_storage import MemcacheSequences
@@ -17,7 +18,6 @@ import config
 from flask import Flask, render_template, request
 import lexrpc.client
 import lexrpc.flask_server
-import pytz
 from webutil.appengine_info import DEBUG, LOCAL_SERVER, TESTING
 from webutil import appengine_config, flask_util, util
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -170,7 +170,8 @@ def hub_admin():
         lexrpc=lexrpc,
         nostr_hub=nostr_hub,
         operator=operator,
-        pytz=pytz,
+        timezone=timezone,
+        ZoneInfo=ZoneInfo,
         sorted=sorted,
         util=util,
     )

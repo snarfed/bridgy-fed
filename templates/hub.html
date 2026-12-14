@@ -8,7 +8,7 @@
 {# naive datetimes are UTC #}
 {% macro pt(dt) -%}
   {%- if dt -%}
-    {{ (dt if dt.tzinfo else dt.replace(tzinfo=pytz.utc)).astimezone(pytz.timezone('US/Pacific')) }}
+    {{ (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo('US/Pacific')) }}
   {%- endif -%}
 {%- endmacro %}
 
@@ -67,7 +67,7 @@ td {
       <ul>
         {% for uri, relay in nostr_hub.subscribed_relays.items() %}
         <li>{{ uri }} since {{ relay.since }}
-            {% if relay.since %} {{ pt(datetime.fromtimestamp(relay.since, pytz.utc)) }}{% endif %},
+            {% if relay.since %} {{ pt(datetime.fromtimestamp(relay.since, timezone.utc)) }}{% endif %},
             stored {{ pt(relay.updated) }}
         {% endfor %}
       </ul>

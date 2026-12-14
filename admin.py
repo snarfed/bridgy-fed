@@ -2,6 +2,7 @@
 from datetime import datetime
 import logging
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from google.cloud import ndb
 from google.cloud.ndb import Key
@@ -26,7 +27,6 @@ from granary.generated.farcaster.message_pb2 import Message
 import memcache
 import models
 from models import Object, PROTOCOLS, User
-import pytz
 from webutil import flask_util, logs, util
 from webutil.flask_util import canonicalize_request_domain, flash
 
@@ -64,7 +64,7 @@ def format_properties(entity):
     """
     vars = {}
 
-    pt = pytz.timezone('US/Pacific')
+    pt = ZoneInfo('US/Pacific')
     for field in 'created', 'updated':
         # these are proto.datetime_helpers.DatetimeWithNanoseconds. have to recreate
         # them as plain datetimes because otherwise they crash on replace().

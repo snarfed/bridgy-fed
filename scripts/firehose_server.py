@@ -14,7 +14,6 @@ import lexrpc.client
 import lexrpc.flask_server
 from oauth_dropins.webutil.appengine_info import DEBUG, LOCAL_SERVER
 from oauth_dropins.webutil import appengine_config, flask_util
-import pytz
 
 # all protocols
 import activitypub, atproto, nostr, web
@@ -112,7 +111,6 @@ def atproto_admin():
         firehose=firehose,
         gethostbyaddr=gethostbyaddr,
         len=len,
-        pytz=pytz,
         subscribers=lexrpc.flask_server.subscribers,
     )
 
