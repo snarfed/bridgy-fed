@@ -141,8 +141,7 @@ jobs:
 
             # oauth-dropins static assets
             git clone --depth=1 https://github.com/snarfed/oauth-dropins.git ../oauth-dropins
-            # GOOGLE_PYTHON_VERSION is 3.11 for Cloud Profiler
-            gcloud -q run deploy frontend --source=. --region=us-central1 --no-traffic --set-build-env-vars=GOOGLE_PYTHON_VERSION=3.11
+            gcloud -q run deploy frontend --source=. --region=us-central1 --no-traffic
 
 
   deploy-router:
