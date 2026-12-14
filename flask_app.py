@@ -14,6 +14,7 @@ from arroba import xrpc_identity, xrpc_actor, xrpc_repo, xrpc_server, xrpc_sync
 from flask import Blueprint, Flask, g, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 from google.api_core.exceptions import PermissionDenied
+from google.cloud.ndb import Key
 from lexrpc.server import Redirect, Server
 import oauth_dropins
 from webutil import (
@@ -90,9 +91,22 @@ def static_file(filename):
 app.url_map.merge_slashes = False
 app.url_map.redirect_defaults = False
 
+def cache_policy(key):
+    """In memory ndb cache for the frontend: only DID doc Objects.
+
+    We otherwise disable it here to save memory, but DID docs are small and
+    loaded repeatedly within a request, eg by ATProto.status and handle.
+    """
+    if isinstance(key, Key):
+        # https://github.com/googleapis/python-ndb/issues/987
+        key = key._key
+
+    return key and key.kind == 'Object' and str(key.id_or_name).startswith('did:')
+
+
 ndb_context_kwargs = {
     **common.NDB_CONTEXT_KWARGS,
-    'cache_policy': lambda key: False,
+    'cache_policy': cache_policy,
 }
 app.wsgi_app = flask_util.ndb_context_middleware(
     app.wsgi_app, client=appengine_config.ndb_client, **ndb_context_kwargs)
