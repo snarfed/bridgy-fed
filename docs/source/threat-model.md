@@ -4,7 +4,7 @@ This is Bridgy Fed's [threat model](https://en.wikipedia.org/wiki/Threat_model) 
 
 We maintain a more detailed internal version. This public version is largely the same document, minus a few specific gaps that are withheld, and some operational details that are described at high level only.
 
-[More background and discussion here.](https://github.com/snarfed/bridgy-fed/issues/773) Also see our [design doc](https://bridgy-fed.readthedocs.io/source/design.html). Found a vulnerability? [Please let us know!](https://fed.brid.gy/docs#vulnerability)
+[More background](https://blog.anew.social/a-threat-model-for-bridgy-fed/) [and discussion.](https://github.com/snarfed/bridgy-fed/issues/773) Also see our [design doc](https://bridgy-fed.readthedocs.io/source/design.html). Found a vulnerability? [Please let us know!](https://fed.brid.gy/docs#vulnerability)
 
 ```{contents}
 :depth: 2
