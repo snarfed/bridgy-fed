@@ -1916,7 +1916,7 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet […]
             ['https://new.pds.com/xrpc/com.atproto.server.createAccount'],
             mock_post.call_args_list[0].args)
         self.assert_equals({
-            'handle': 'fake-handle-userlong.handulls.pds.com',
+            'handle': 'fake-handle-userlo.handulls.pds.com',
             'did': 'did:plc:user',
             'email': 'alice@pds.com',
             'password': 'hunter2',

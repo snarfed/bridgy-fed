@@ -1469,9 +1469,9 @@ class ATProto(User, Protocol):
                 if handle_domain := domains[0]:
                     if not handle_domain.startswith('.'):
                         handle_domain = '.' + handle_domain
-                    # Bluesky handle first segment length limit is 20 chars
-                    # (at least on reference PDS?)
-                    handle = (user.handle_as_domain.replace('.', '-')[:20]
+                    # Bluesky reference PDS handle first segment length limit is 18
+                    # https://github.com/snarfed/atproto/blob/0d3ed47675ec1cb02cc21f616656b2f9b61dd323/packages/pds/src/handle/index.ts#L43
+                    handle = (user.handle_as_domain.replace('.', '-')[:18]
                               + handle_domain)
 
         # create account on new PDS
