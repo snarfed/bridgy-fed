@@ -18,11 +18,8 @@ from flask_app import app
 import activitypub, admin, atproto, atproto_oauth, atproto_xrpc, convert, farcaster, follow, mastodon_api, mastodon_oauth, nostr, oauth_server, pages, patreon, redirect, ui, webfinger, web
 
 # https://docs.cloud.google.com/profiler/docs/profiling-python
-# import googlecloudprofiler
-# googlecloudprofiler.start(
-#     service_version='2026-05-26',
-#     disable_wall_profiling=True,
-#     task_types=[googlecloudprofiler.TaskType.CPU, googlecloudprofiler.TaskType.HEAP])
+import googlecloudprofiler
+googlecloudprofiler.start(disable_wall_profiling=True)
 
 import models
 models.reset_protocol_properties()

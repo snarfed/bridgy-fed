@@ -25,11 +25,8 @@ import pages
 import protocol
 
 # https://docs.cloud.google.com/profiler/docs/profiling-python
-# import googlecloudprofiler
-# googlecloudprofiler.start(
-#     service_version=...,
-#     disable_wall_profiling=True,
-#     task_types=[googlecloudprofiler.TaskType.CPU, googlecloudprofiler.TaskType.HEAP])
+import googlecloudprofiler
+googlecloudprofiler.start(disable_wall_profiling=True)
 
 models.reset_protocol_properties()
 
