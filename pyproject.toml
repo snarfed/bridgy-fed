@@ -48,6 +48,7 @@ app = [
     'requests-http-signature>=2.0.0',
     'requests-oauth2client>=1.8.0',
     'tldextract>=5.3.1',
+    'tzdata>=2026.6',
     'websockets>=16.0',
     'werkzeug>=3.0.0',
 ]
@@ -94,7 +95,8 @@ extend_exclude = ['build', 'dist', 'docs']
 
 [tool.deptry.per_rule_ignores]
 # these deps aren't imported directly but we still need them: gunicorn (WSGI
-# server), lxml (webutil.appengine_config's BeautifulSoup parser), ujson
+# server), lxml (webutil.appengine_config's BeautifulSoup parser), tzdata
+# (zoneinfo's fallback when the OS has no tz database), ujson
 DEP002 = [
     'gunicorn',
     'lxml',
@@ -102,5 +104,6 @@ DEP002 = [
     'pytest-xdist',
     'sphinx',
     'sphinx-rtd-theme',
+    'tzdata',
     'ujson',
 ]
