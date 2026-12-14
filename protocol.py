@@ -2431,7 +2431,11 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
                 # accounts with tens of thousands of followers otherwise use >1GB
                 # and can OOM.
                 # https://github.com/snarfed/bridgy-fed/issues/2154
-                for followers in itertools.batched(query, TARGETS_CHUNK_SIZE):
+                #
+                # TODO: switch to itertools.batched once Cloud Profiler supports
+                # Python 3.12 and we don't have to maintain 3.11 compatibility
+                followers_iter = iter(query)
+                while followers := list(itertools.islice(followers_iter, TARGETS_CHUNK_SIZE)):
                     # skip protocol bot users
                     keys = [f.from_ for f in followers
                             if not Protocol.for_bridgy_subdomain(f.from_.id())]

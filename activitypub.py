@@ -1190,7 +1190,7 @@ def verify_cavage_sig():
     if not (signature := sig_fields.get('signature')):
         raise RuntimeError('sig missing signature')
     try:
-        signature = b64decode(signature)
+        signature = b64decode(signature, validate=True)
     except ValueError as e:
         raise RuntimeError(f'invalid signature: {e}')
 
