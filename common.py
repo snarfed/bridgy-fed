@@ -22,6 +22,7 @@ from granary import as2
 import jwt
 from pymemcache.exceptions import MemcacheError
 import requests
+import typing_validation
 from webutil import flask_util, models, util, webmention
 from webutil.appengine_config import error_reporting_client, tasks_client
 from webutil.appengine_info import DEBUG, LOCAL_SERVER, READ_ONLY
@@ -426,3 +427,23 @@ def render_template(template, **kwargs):
 
 
 disable_if_read_only = flask_util.disable_if_read_only(render_fn=render_template)
+
+
+# Disable typing_validation's runtime type checks. The hashberg-io stack -
+# multiformats, bases, dag-cbor - calls typing_validation.validate on its arguments
+# in very hot paths, eg once per character in base32 encoding and in every varint
+# decode, and not behind assert, so python -O doesn't strip them. Based on CPU
+# profiles from 2026-12 and typing-validation's documented optimizations in 2.0, we
+# estimate this was costing us ~5-12% of frontend CPU.
+#
+# Those libraries all use `from typing_validation import validate`, so they each hold
+# their own reference to the function, and reassigning typing_validation.validate
+# wouldn't affect them. Instead, we swap out the function's code object in place,
+# which changes it for every reference.
+#
+# typing_validation is only used by that stack, nothing else, and nothing in our code
+# depends on the TypeErrors it raises.
+#
+# TODO: remove this if/when we migrate to libipld:
+# https://github.com/snarfed/bridgy-fed/issues/2800
+typing_validation.validate.__code__ = (lambda val, t: True).__code__

@@ -7,10 +7,12 @@ import flask
 from google.api_core.exceptions import InvalidArgument
 from granary import as2
 import jwt
+import multiformats.varint
 from pymemcache.exceptions import MemcacheUnexpectedCloseError
 from webutil.appengine_config import error_reporting_client
 from webutil import models
 from webutil.testutil import NOW
+import typing_validation
 import werkzeug.exceptions
 
 # import first so that Fake is defined before URL routes are registered
@@ -223,3 +225,7 @@ class CommonTest(TestCase):
 
         with self.assertRaises(jwt.InvalidSignatureError):
             common.verify_jwt(invalid_token, user_id='fake:user', scope='foo')
+
+    def test_typing_validation_disabled(self):
+        self.assertTrue(typing_validation.validate(1, str))
+        self.assertTrue(multiformats.varint.validate(1, str))
