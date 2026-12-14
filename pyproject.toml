@@ -49,6 +49,10 @@ app = [
     'requests-oauth2client>=1.8.0',
     'tldextract>=5.3.1',
     'tzdata>=2026.6',
+    # we don't import this directly, but we want to include it explicitly so that it
+    # gets installed with eg uv sync --all-extras . also tests depend on it because
+    # it omits spaces by default in JSON output, while built-in json includes them.
+    'ujson>=6.0.0',
     'websockets>=16.0',
     'werkzeug>=3.0.0',
 ]
