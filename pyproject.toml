@@ -48,7 +48,6 @@ app = [
     'requests-http-signature>=2.0.0',
     'requests-oauth2client>=1.8.0',
     'tldextract>=5.3.1',
-    'ujson>=6.0.0',
     'websockets>=16.0',
     'werkzeug>=3.0.0',
 ]
