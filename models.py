@@ -809,12 +809,18 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
         if obj_as1.get('movedTo'):
             return 'moved'
 
-        summary = html_to_text(obj_as1.get('summary', ''), ignore_links=True)
-        name = html_to_text(obj_as1.get('displayName', ''), ignore_links=True)
+        # html_to_text is expensive, so only run it if we might need it. check
+        # without #s since eg Mastodon renders hashtags as #<span>nobridge</span>
+        summary = obj_as1.get('summary') or ''
+        name = obj_as1.get('displayName') or ''
+        if ('nobridge' in summary or 'nobridge' in name
+                or 'nobot' in summary or 'nobot' in name):
+            summary = html_to_text(summary, ignore_links=True)
+            name = html_to_text(name, ignore_links=True)
 
-        # #nobridge overrides enabled_protocols
-        if '#nobridge' in summary or '#nobridge' in name:
-            return 'nobridge'
+            # #nobridge overrides enabled_protocols
+            if '#nobridge' in summary or '#nobridge' in name:
+                return 'nobridge'
 
         if self.HANDLES_PER_PAY_LEVEL_DOMAIN:
             # TODO
