@@ -275,6 +275,32 @@ gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy \
 ```
 
 
+Cloud Profiler
+---
+We can CPU profile frontend and router in prod with [Cloud Profiler](https://docs.cloud.google.com/profiler/docs/profiling-python). Its Python agent only supports Python 3.11, and adds overhead, so it's off by default. [Background.](https://github.com/snarfed/bridgy-fed/issues/2488)
+
+To turn it on temporarily:
+
+1. Uncomment the `googlecloudprofiler` import and `start()` calls in `app.py` and `router.py`.
+1. Add `google-cloud-profiler==4.1.0` to `requirements.pinned.txt`, and change `typing-validation` there to `typing-validation<2`.
+1. In `router.yaml`, set `runtime_version` to `"3.11"` and `operating_system` to `ubuntu22`.
+1. Deploy router locally:
+    ```
+    gcloud -q app deploy --project bridgy-federated router.yaml --no-promote
+    ```
+1. Check that it starts ok, then migrate traffic to it.
+1. Deploy frontend locally:
+    ```
+    gcloud run deploy frontend --base-image python311 --source=. --no-traffic
+    ```
+1. Check that it starts ok, then migrate traffic to it.
+1. After a few minutes, [see results here](https://console.cloud.google.com/profiler/). The agent picks up service names and versions automatically on App Engine and Cloud Run.
+1. To disable, revert changes, deploy router, and deploy frontend with:
+    ```
+    gcloud run deploy frontend --base-image python314 --source=.
+    ```
+
+
 Stats
 ---
 
