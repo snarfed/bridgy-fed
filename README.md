@@ -155,7 +155,7 @@ gcloud compute ssl-certificates create managed-ssl-cert --domains=foo.brid.gy,..
 
 gcloud compute ssl-certificates describe managed-ssl-cert
 
-# https://console.cloud.google.com/security/ccm/list/lbCertificates?project=bridgy-federated
+# https://console.cloud.google.com/security/ccm/list/certificates?project=bridgy-federated
 
 # for a real prod domain like atproto.brid.gy, I made a cert with DNS Authorization instead. doable in the web console and with gcloud.
 # https://docs.cloud.google.com/certificate-manager/docs/dns-authorizations
