@@ -183,6 +183,7 @@ Development and operations:
 * **C23: Dependencies.** External dependencies are pinned to individual versions, installed with [Socket Firewall](https://docs.socket.dev/docs/socket-firewall-overview), and updated by Dependabot. GitHub Actions are all GitHub's own. (SC-4, SC-5, SC-7)
 * **C24: Manual opt-out review.** Opt-out requests are checked manually, including DMARC, SPF and DKIM results. (LIFE-3)
 * **C25: Vulnerability disclosure** through private [GitHub security advisories](https://github.com/snarfed/bridgy-fed/security/advisories), documented in [our docs](https://fed.brid.gy/docs#vulnerability) and `SECURITY.md`. (ORG-3)
+* **C29:** internal only.
 
 
 ## 2. What can go wrong?
@@ -215,7 +216,8 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 **AUTH-6: Internal identity spoofing (H/L, P2).** If an attacker can authenticate as an internal `*.brid.gy` identity, that's privilege escalation.  
 *Plan:* one central assertion where tasks are created, plus a new-protocol checklist item with tests.
 
-**AUTH-11:** Internal only.
+**AUTH-11: Spoofed DM commands (H/M, P1).** `stop`, `start`, `username`, `block` and `migrate-to` are only as trustworthy as the inbound protocol's authentication.  
+*Plan:* A second factor for high-impact commands.
 
 
 ### 2.3 Account lifecycle: opt in and out, handles, migration
@@ -240,7 +242,7 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 
 **ADM-1:** Internal only.
 
-**ADM-2:** Internal only.
+**ADM-3:** Internal only.
 
 **ADM-5: Admin dashboard (H/L, P3)** can enable/disable bridging, trigger receive/send tasks, etc. Currently admin-only via IAP.  
 *Plan:* audit log admin actions with the admin's identity.
@@ -356,7 +358,7 @@ Currently none.
 
 * **AUTH-1:** Forged ActivityPub activities: bad signatures, keyId/actor mismatches, inbox forwarding.\
   *Mitigated:* C1, C2.
-* **AUTH-2:** Object id squatting/cache poisoning, eg a server returning an object with another server's id when we fetch it. We had one vulnerability here, [GHSA-37r7-jqmr-3472](https://github.com/snarfed/bridgy-fed/security/advisories/GHSA-37r7-jqmr-3472)/[e658f10](https://github.com/snarfed/bridgy-fed/commit/e658f103692df05536217c149c4b1f63753a5225), and it's a class that's likely to recur with new protocols.  
+* **AUTH-2:** Object id squatting/cache poisoning, eg a server returning an object with another server's id when we fetch it. We had one vulnerability here, [GHSA-37r7-jqmr-3472](https://github.com/snarfed/bridgy-fed/security/advisories/GHSA-37r7-jqmr-3472), and it's a class that may recur with new protocols.  
   *Mitigated:* C6, C4. Verifying ATProto commit signatures on fetch is future work.
 * **AUTH-3:** We trust the Bluesky PBC relay, so we don't verify commit signatures locally.  
   *Accepted:* Revisit if we add a new relay.
@@ -368,17 +370,21 @@ Currently none.
   *Mitigated:* C7.
 * **AUTH-8:** Objects with no owner, ie no author or actor, which would let anyone modify them (I3).  
   *Mitigated:* We backfilled owners into existing objects, and we no longer store ownerless objects (C4, C5).
-* **AUTH-9:** Internal only.
-* **AUTH-10:** Internal only.
+* **AUTH-9:** `Object.copies` injection via forged id.  
+  *Mitigated:* C6.
+* **AUTH-10:** Cross-repo copy injection via `bskyPostRef`.  
+  *Mitigated:* `atproto_firehose._handle_standard_site_document` now ignores `bskyPostRef` outside `event.repo`.
 * **KEY-6:** ActivityPub uses draft-cavage-12 HTTP signatures.  
   *Mitigated:* We now double-knock with [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) (C1).
 * **LIFE-2, WEB-5, INF-3:** Logs could contain OAuth tokens, migration passwords and DM text.  
-  *Mitigated:* C20.
+  *Mitigated:* C20.  
+  *Accepted:* platform request logs (CR, GAE, load balancer) can stil contain secrets in query params on GETs. Similarly, external servers' logs for eg `migrate-to` DMs, `createAccount`, etc.
 * **LIFE-5:** Deletes and opt-outs don't reach caches; edits don't always propagate.  
   *Accepted:* Inherent to federation. Documented.
 * **LIFE-6:** Bridge request DMs can be a harassment vector.  
   *Accepted:* Limited and sanitized (C18).
-* **LIFE-7:** Internal only.
+* **LIFE-7:** Forced bridging via unverified `Move`.  
+  *Mitigated:* `handle_move` now refetches the target and checks its `alsoKnownAs`.
 * **SC-1:** Production installs several of our own libraries, and a few forks, at git HEAD.  
   *Accepted:* Only our own GitHub account can push to them, so pinning adds little against account takeover (SC-6).
 * **SC-2:** Deploys pull static assets from one of those libraries at HEAD.  
@@ -399,7 +405,8 @@ Currently none.
   *Closed:* They aren't open redirects (C13).
 * **WEB-8:** Session fixation from a sibling subdomain.  
   *Mitigated:* C10.
-* **WEB-9:** Internal only.
+* **WEB-9:** Web UI unfollow deactivates any `Follower`.  
+  *Mitigated:* callback now checks that `follower.from_` is the logged in user.
 * **OUT-1:** Server-side request forgery via external network fetches. Targets would be internal services and the cloud metadata server, eg poisoning our memcache.  
   *Mitigated:* C15.
 * **OUT-3:** Amplification via fan-out, or repeated fetches of a victim URL.  

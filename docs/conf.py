@@ -121,6 +121,7 @@ exclude_patterns = [
     '**/app.py',
     '**/appengine_config.py',
     '**/config.py',
+    '**/*-internal.md',
     '**/tests',
     '**/test_*.py',
 ]

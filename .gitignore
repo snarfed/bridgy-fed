@@ -1,2 +1,4 @@
 # WARNING: anything here won't be deployed by gcloud! .gcloudignore automatically
 # includes .gitignore
+
+docs/source/threat-model-internal.md
