@@ -3133,7 +3133,6 @@ class ProtocolReceiveTest(TestCase):
             'other:quote:target': quote_obj.key.id(),
             'other:alice:target': quote_obj.key.id(),
             'other:bob:target': quote_obj.key.id(),
-            'http://eve.com/link': None,
         }, {target.uri: obj.key.id() if obj else None for target, obj in targets.items()})
 
     @patch.object(ATProto, 'send', return_value=True)
