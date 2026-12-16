@@ -57,12 +57,14 @@ app.before_request(flask_util.block(cidrs=BLOCKED_CIDRS,
 
 # CSRF protection. exempt endpoints that browser clients on other sites call with
 # their own credentials, eg bearer tokens, not our session cookie
-app.before_request(flask_util.block_cross_origin(report_only=True, exempt_paths=(
+app.before_request(flask_util.block_cross_origin(exempt_paths=(
     '/api/',
     '/oauth/atproto/par',
     '/oauth/atproto/token',
     '/oauth/par',
     '/oauth/token',
+    # embedded remote follow forms on users' own sites
+    '/remote-follow',
     '/webmention',
     '/xrpc/',
 )))
