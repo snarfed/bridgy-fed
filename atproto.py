@@ -1729,14 +1729,20 @@ def _fetch_link_preview(rec, obj):
                     link_urls.append(feat['uri'])
 
     for link_url in link_urls:
-        try:
-            link = web.Web.load(link_url, metaformats=True,
-                                authorship_fetch_mf2=False, raise_=False)
-        except AssertionError as e:
-            # we probably have an Object already stored for this
-            # URL with source_protocol that's not web
-            logger.warning(e)
-            continue
+        # if it's another protocol's object, eg an unbridged quoted post, use our
+        # stored copy as is. its id may not be fetchable as HTML.
+        # https://github.com/snarfed/bridgy-fed/issues/2740
+        link = Object.get_by_id(link_url)
+        if link and link.source_protocol not in (None, web.Web.LABEL):
+            logger.info(f'using stored {link.source_protocol} object for link preview {link_url}')
+        else:
+            try:
+                link = web.Web.load(link_url, metaformats=True,
+                                    authorship_fetch_mf2=False, raise_=False)
+            except AssertionError as e:
+                # Web doesn't own this id, eg it's not a valid domain
+                logger.warning(e)
+                continue
 
         if link and link.as1:
             return link_url, link

@@ -1457,6 +1457,76 @@ class ATProtoTest(TestCase):
             }],
         })))
 
+    def test_convert_quote_post_unbridged_uses_stored_url(self):
+        self.store_object(id='https://inst.example/ap/note', source_protocol='activitypub', as2={
+            'type': 'Note',
+            'id': 'https://inst.example/ap/note',
+            'url': 'https://inst.example/@bob/123',
+            'content': 'original',
+        })
+
+        self.assertEqual({
+            '$type': 'app.bsky.feed.post',
+            'text': 'quoting',
+            'bridgyOriginalText': 'quoting',
+            'createdAt': '2022-01-02T03:04:05.000Z',
+            'embed': {
+                '$type': 'app.bsky.embed.external',
+                'external': {
+                    '$type': 'app.bsky.embed.external#external',
+                    'uri': 'https://inst.example/@bob/123',
+                    'title': '',
+                    'description': 'original',
+                },
+            },
+        }, ATProto.convert(Object(our_as1={
+            'objectType': 'note',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'https://inst.example/ap/note',
+                'url': 'https://inst.example/ap/note',
+            }],
+        })))
+
+    @patch.object(util.session, 'get', return_value=requests_response('', status=406))
+    def test_convert_quote_post_unbridged_stale_stored_doesnt_refetch(self, mock_get):
+        too_old = (NOW.replace(tzinfo=None)
+                   - protocol.OBJECT_REFRESH_AGE
+                   - timedelta(days=1))
+        with patch('models.Object.updated._now', return_value=too_old):
+            self.store_object(id='https://inst.example/ap/note', source_protocol='activitypub', as2={
+                'type': 'Note',
+                'id': 'https://inst.example/ap/note',
+                'url': 'https://inst.example/@bob/123',
+                'content': 'original',
+            })
+
+        self.assertEqual({
+            '$type': 'app.bsky.feed.post',
+            'text': 'quoting',
+            'bridgyOriginalText': 'quoting',
+            'createdAt': '2022-01-02T03:04:05.000Z',
+            'embed': {
+                '$type': 'app.bsky.embed.external',
+                'external': {
+                    '$type': 'app.bsky.embed.external#external',
+                    'uri': 'https://inst.example/@bob/123',
+                    'title': '',
+                    'description': 'original',
+                },
+            },
+        }, ATProto.convert(Object(our_as1={
+            'objectType': 'note',
+            'content': 'quoting',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'https://inst.example/ap/note',
+                'url': 'https://inst.example/ap/note',
+            }],
+        })))
+        mock_get.assert_not_called()
+
     def test_convert_actor_from_atproto_doesnt_add_self_label(self):
         self.assertEqual({
             '$type': 'app.bsky.actor.profile',
