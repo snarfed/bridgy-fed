@@ -785,7 +785,7 @@ def add_media(obj_as1, media_ids, user, existing=None):
 
         if media_obj := load_media(user, media_id):
             media_as1 = {k: v for k, v in media_obj.our_as1.items()
-                         if k not in ('id', 'to')}
+                         if k not in ('id', 'author', 'to')}
             if isinstance(user, ATProto):
                 blob_as1 = as1.get_object(media_as1, 'stream') or media_as1
                 blobs[blob_as1['url']] = {
@@ -1720,6 +1720,7 @@ def media_create(user, source):
     id = media_object_id(user, cid)
     media_as1 = {
         'id': id,
+        'author': user.key.id(),
         'displayName': request.form.get('description'),
         # hide from eg profile pages in the web UI
         'to': [{'objectType': 'group', 'alias': '@private'}],

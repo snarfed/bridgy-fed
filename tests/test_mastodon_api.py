@@ -4776,6 +4776,7 @@ class MastodonApiTest(TestCase):
         self.assert_object(id, source_protocol='ui', users=[user.key], our_as1={
                                'objectType': 'image',
                                'id': id,
+                               'author': 'did:plc:user',
                                'url': BLOB_URL,
                                'mimeType': 'image/png',
                                'size': 3,
@@ -4832,6 +4833,7 @@ class MastodonApiTest(TestCase):
         self.assert_object(id, source_protocol='ui', users=[user.key], our_as1={
                                'objectType': 'video',
                                'id': id,
+                               'author': 'did:plc:user',
                                'stream': {
                                    'url': BLOB_URL,
                                    'mimeType': 'video/mp4',
