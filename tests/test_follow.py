@@ -149,6 +149,21 @@ class RemoteFollowTest(TestCase):
         self.assertEqual(302, got.status_code)
         self.assertEqual('/web/user.com', got.headers['Location'])
 
+    def test_webfinger_subscribe_template_not_web(self, mock_get):
+        mock_get.return_value = requests_response({
+            'subject': 'acct:foo@ba.r',
+            'links': [{
+                'rel': 'http://ostatus.org/schema/1.0/subscribe',
+                'template': 'evil:follow?uri={uri}',
+            }],
+        })
+
+        got = self.client.post('/remote-follow?address=@foo@ba.r&id=user.com&protocol=web')
+        self.assertEqual(302, got.status_code)
+        self.assertEqual('/web/user.com', got.headers['Location'])
+        self.assertEqual(["Couldn't find remote follow link for @foo@ba.r"],
+                         get_flashed_messages())
+
     def test_webfinger_error(self, mock_get):
         mock_get.return_value = requests_response(status=500)
 
