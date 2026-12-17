@@ -3497,7 +3497,7 @@ Current vs expected:
                                            'confirm': 'true'})
         self.assert_equals(302, got.status_code)
         self.assert_equals('/web/new.com', got.headers['Location'])
-        self.assertEqual(["Couldn't enable bridging to the Atmosphere (Bluesky): foo"],
+        self.assertEqual(["Couldn&#39;t enable bridging to the Atmosphere (Bluesky): foo"],
                          get_flashed_messages())
 
         user = Web.get_by_id('new.com')
@@ -3511,7 +3511,7 @@ Current vs expected:
                                            'confirm': 'true'})
         self.assert_equals(302, got.status_code)
         self.assert_equals('/web/%E2%98%83.net', got.headers['Location'])
-        self.assertEqual(["Couldn't enable bridging to the Atmosphere (Bluesky): handle ☃.net translated to the Atmosphere (Bluesky) is ☃.net.web.brid.gy, which isn't supported there"],
+        self.assertEqual(["Couldn&#39;t enable bridging to the Atmosphere (Bluesky): handle ☃.net translated to the Atmosphere (Bluesky) is ☃.net.web.brid.gy, which isn&#39;t supported there"],
                          get_flashed_messages())
 
         user = Web.get_by_id('☃.net')
@@ -3543,7 +3543,7 @@ Current vs expected:
         got = self.post('/web-site', data={'url': '"><script>alert()</script>'})
         self.assert_equals(400, got.status_code)
         self.assertEqual(
-            ['"&gt;&lt;script&gt;alert()&lt;/script&gt; is not a <a href="/docs#web-get-started">valid or supported web site</a>'],
+            ['&#34;&gt;&lt;script&gt;alert()&lt;/script&gt; is not a <a href="/docs#web-get-started">valid or supported web site</a>'],
             get_flashed_messages())
         self.assertEqual(1, Web.query().count())
 

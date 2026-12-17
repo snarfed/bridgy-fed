@@ -129,7 +129,7 @@ class Protocol:
     LOGO_EMOJI = ''
     'str: logo emoji, if any'
     LOGO_HTML = ''
-    'str: logo ``<img>`` tag, if any'
+    'markupsafe.Markup: logo ``<img>`` tag, if any'
     CONTENT_TYPE = None
     "str: MIME type of this protocol's native data format, appropriate for the ``Content-Type`` HTTP header."
     URI_PREFIXES = ()

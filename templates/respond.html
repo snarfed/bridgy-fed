@@ -13,7 +13,7 @@
     <div class="post-embed">
       {% set obj_proto = PROTOCOLS[obj.source_protocol] %}
       <span class="logo post-logo" title="{{ obj_proto.PHRASE.removeprefix('the ') }}">
-        {{ (obj_proto.LOGO_HTML or obj_proto.LOGO_EMOJI)|safe }}
+        {{ (obj_proto.LOGO_HTML or obj_proto.LOGO_EMOJI) }}
       </span>
       {{ obj_html|safe }}
     </div>

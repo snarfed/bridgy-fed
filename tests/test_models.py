@@ -24,6 +24,7 @@ from granary.tests.test_farcaster import message, user_data_message
 from granary.tests.test_bluesky import ACTOR_AS, ACTOR_PROFILE_BSKY
 import granary.nostr
 from granary.nostr import KIND_NOTE, KIND_PROFILE
+from markupsafe import Markup
 from webutil.appengine_config import tasks_client
 from webutil.testutil import NOW, requests_response
 from webutil import util
@@ -496,6 +497,7 @@ class UserTest(TestCase):
         self.assert_multiline_equals(
             '<span class="logo" title="Web">🌐</span> <a class="h-card u-author mention" rel="me" href="https://y.za/" title="y.za"><span style="unicode-bidi: isolate">y.za</span></a>',
             self.user.html_link(pictures=True, handle=False))
+        self.assertIsInstance(self.user.html_link(pictures=True), Markup)
 
         self.user.obj = Object(id='a', as2=ACTOR)
         self.assert_multiline_equals(
@@ -550,7 +552,7 @@ class UserTest(TestCase):
             'image': 'http://pic/"onerror="alert(1)',
         })
         self.assert_multiline_equals(
-            '<span class="logo" title="Fake"><img src="fake-logo"></span> <a class="h-card u-author mention" rel="me" href="web:fake:&quot;&gt;&lt;b&gt;x" title="&lt;script&gt;alert(1)&lt;/script&gt; &middot; fake:handle:&quot;&gt;&lt;b&gt;x"><img src="http://pic/&quot;onerror=&quot;alert(1)" class="profile"> <span style="unicode-bidi: isolate">&lt;script&gt;alert(1)&lt;/script&gt;</span> &middot; fake:handle:"&gt;&lt;b&gt;x</a>',
+            '<span class="logo" title="Fake"><img src="fake-logo"></span> <a class="h-card u-author mention" rel="me" href="web:fake:&#34;&gt;&lt;b&gt;x" title="&lt;script&gt;alert(1)&lt;/script&gt; &middot; fake:handle:&#34;&gt;&lt;b&gt;x"><img src="http://pic/&#34;onerror=&#34;alert(1)" class="profile"> <span style="unicode-bidi: isolate">&lt;script&gt;alert(1)&lt;/script&gt;</span> &middot; fake:handle:&#34;&gt;&lt;b&gt;x</a>',
             user.html_link(pictures=True))
 
     def test_html_link_non_web_picture(self):
@@ -623,6 +625,7 @@ class UserTest(TestCase):
         self.assertEqual('over-handle-domain-limit', eve.status)
         self.assertEqual("handle's domain has too many users on it",
                          eve.status_description())
+        self.assertIsInstance(eve.status_description(), Markup)
 
         # original users should still be ok
         for user in alice, bob:
@@ -1848,6 +1851,7 @@ class ObjectTest(TestCase):
         ):
             with self.subTest(expected=expected, as2=as2):
                 obj = Object(id='x', as2=as2)
+                self.assertIsInstance(obj.actor_link(), Markup)
                 self.assert_multiline_in(expected, obj.actor_link(),
                                          ignore_blanks=True)
 
@@ -1902,8 +1906,8 @@ class ObjectTest(TestCase):
             },
         })
         self.assert_multiline_in("""\
-<a class="h-card u-author" href="http://foo/&quot;onmouseover=&quot;alert(1)" title="&lt;script&gt;alert(1)&lt;/script&gt;">
-  <img class="profile" src="http://pic/&quot;onerror=&quot;alert(1)" />
+<a class="h-card u-author" href="http://foo/&#34;onmouseover=&#34;alert(1)" title="&lt;script&gt;alert(1)&lt;/script&gt;">
+  <img class="profile" src="http://pic/&#34;onerror=&#34;alert(1)" />
   <span style="unicode-bidi: isolate">&lt;script&gt;alert(1)&lt;/script&gt;</span>
 </a>""", obj.actor_link(), ignore_blanks=True)
 
@@ -1918,8 +1922,9 @@ class ObjectTest(TestCase):
         self.assert_multiline_equals(
             'Alice', obj.actor_link())
 
-        obj = Object(id='x', our_as1={'actor': {'id': 'javascript:alert(1)'}})
-        self.assertEqual('javascript:alert(1)', obj.actor_link())
+        obj = Object(id='x', our_as1={'actor': {'id': 'javascript:<b>'}})
+        self.assertEqual(Markup('javascript:&lt;b&gt;'), obj.actor_link())
+        self.assertIsInstance(obj.actor_link(), Markup)
 
     def test_actor_link_composite_url(self):
         obj = Object(id='x', source_protocol='activitypub', our_as1={

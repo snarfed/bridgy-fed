@@ -29,7 +29,7 @@
 <div id="messages">
 {% with messages = get_flashed_messages() %}
   {% for message in messages %}
-    <div class="message shadow">{{ message|safe }}</div>
+    <div class="message shadow">{{ message }}</div>
   {% endfor %}
 {% endwith %}
 </div>

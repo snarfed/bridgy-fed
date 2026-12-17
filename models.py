@@ -39,6 +39,7 @@ import granary.nostr
 from granary.source import html_to_text
 import humanize
 from lexrpc.base import AT_URI_RE
+from markupsafe import escape, Markup
 from requests import RequestException
 import secp256k1
 from webutil import util
@@ -125,7 +126,8 @@ FOLLOWERS_CACHE_EXPIRATION = timedelta(hours=2)
 IMAGE_PROXY_URL_BASE = 'https://xaasg3w5.cloudimg.io/'
 IMAGE_PROXY_DOMAINS = ('threads.net',)
 
-# used by User.status_description. values are formatted with format(user=...)
+# used by User.status_description. values are trusted HTML, formatted with
+# Markup.format(user=...)
 USER_STATUS_DESCRIPTIONS = {  # keep in sync with DM.type's docstring!
     'external-id': 'account is already on other networks via its server',
     'moved': 'account has migrated to another account',
@@ -849,10 +851,10 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
         ...or None if this user's status is None, or a description isn't available.
 
         Returns:
-          str
+          markupsafe.Markup:
         """
         if desc := USER_STATUS_DESCRIPTIONS.get(self.status):
-            return desc.format(user=self)
+            return Markup(desc).format(user=self)
 
     def is_enabled(self, to_proto, explicit=False):
         """Returns True if this user is bridged to a given protocol.
@@ -1403,7 +1405,7 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
             no canonical profile URL for bridged users, uses the user's profile
             URL in their native protocol
         """
-        img = name_str = full_handle = handle_str = dot = logo_html = a_open = a_close = ''
+        img = name_str = full_handle = handle_str = dot = logo_html = name_html = ''
 
         if proto:
             assert self.is_enabled(proto), f"{proto.LABEL} isn't enabled"
@@ -1414,11 +1416,13 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
 
         if pictures:
             if logo:
-                logo_html = f'<img class="logo" title="{proto.__name__}" src="{logo}" /> '
+                logo_html = Markup('<img class="logo" title="{title}" src="{src}" /> ').format(
+                    title=proto.__name__, src=logo)
             else:
-                logo_html = f'<span class="logo" title="{proto.__name__}">{proto.LOGO_HTML or proto.LOGO_EMOJI}</span> '
+                logo_html = Markup('<span class="logo" title="{title}">{logo}</span> ').format(
+                    title=proto.__name__, logo=proto.LOGO_HTML or proto.LOGO_EMOJI)
             if (pic := self.profile_picture()) and util.is_web(pic):
-                img = f'<img src="{html.escape(pic)}" class="profile"> '
+                img = Markup('<img src="{}" class="profile"> ').format(pic)
 
         if handle:
             full_handle = self.handle_as(proto) or ''
@@ -1429,14 +1433,20 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
             handle_str = ellipsize(handle_str, chars=40)
 
         if handle_str and name_str:
-            dot = ' &middot; '
+            dot = Markup(' &middot; ')
 
-        if url:
-            a_open = f'<a class="h-card u-author mention" rel="me" href="{html.escape(url)}" title="{html.escape(name_str)}{dot}{html.escape(full_handle)}">'
-            a_close = '</a>'
+        if name_str:
+            name_html = Markup('<span style="unicode-bidi: isolate">{}</span>').format(
+                ellipsize(name_str, chars=40))
 
-        name_html = f'<span style="unicode-bidi: isolate">{html.escape(ellipsize(name_str, chars=40), quote=False)}</span>' if name_str else ''
-        return f'{logo_html}{a_open}{img}{name_html}{dot}{html.escape(handle_str, quote=False)}{a_close}'
+        inner = Markup('{img}{name}{dot}{handle}').format(
+            img=img, name=name_html, dot=dot, handle=handle_str)
+        if not url:
+            return logo_html + inner
+
+        return Markup('{logo}<a class="h-card u-author mention" rel="me" href="{url}" title="{name}{dot}{handle}">{inner}</a>').format(
+            logo=logo_html, url=url, name=name_str, dot=dot, handle=full_handle,
+            inner=inner)
 
     def profile_picture(self):
         """Returns the user's profile picture image URL, if available, or None."""
@@ -2183,10 +2193,10 @@ class Object(AddRemoveMixin, StringIdModel):
                     actor = actor_obj.as1
 
         if not actor:
-            return ''
+            return Markup('')
         elif set(actor.keys()) == {'id'}:
             if not util.is_web(actor['id']):
-                return html.escape(actor['id'], quote=False)
+                return escape(actor['id'])
             return common.pretty_link(actor['id'], attrs=attrs, user=user)
 
         url = as1.get_url(actor)
@@ -2199,14 +2209,17 @@ class Object(AddRemoveMixin, StringIdModel):
 
         logo = ''
         if proto:
-            logo = f'<span class="logo" title="{self.__class__.__name__}">{proto.LOGO_HTML or proto.LOGO_EMOJI}</span>'
+            logo = Markup('<span class="logo" title="{title}">{logo}</span>').format(
+                title=self.__class__.__name__, logo=proto.LOGO_HTML or proto.LOGO_EMOJI)
 
-        return f"""\
+        return Markup("""\
         {logo}
-        <a class="h-card u-author" href="{html.escape(url)}" title="{html.escape(name)}">
-          <img class="profile" src="{html.escape(img_url)}" {'width="32"' if sized else ''}/>
-          <span style="unicode-bidi: isolate">{html.escape(util.ellipsize(name, chars=40), quote=False)}</span>
-        </a>"""
+        <a class="h-card u-author" href="{url}" title="{name}">
+          <img class="profile" src="{img_url}" {width}/>
+          <span style="unicode-bidi: isolate">{short_name}</span>
+        </a>""").format(logo=logo, url=url, name=name, img_url=img_url,
+                        width=Markup('width="32"') if sized else '',
+                        short_name=util.ellipsize(name, chars=40))
 
     def get_external_id(self, to_proto, remote=None):
         """Returns this object's copy in a given protocol that we don't manage, if any.

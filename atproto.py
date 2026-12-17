@@ -369,7 +369,7 @@ class ATProto(User, Protocol):
     ''
     LOGO_EMOJI = '🦋'
     ''
-    LOGO_HTML = '<img src="/oauth_dropins_static/bluesky.svg">'
+    LOGO_HTML = Markup('<img src="/oauth_dropins_static/bluesky.svg">')
     ''
     DEFAULT_TARGET = f'https://atproto{SUPERDOMAIN}'
     """Note that PDS hostname is atproto.brid.gy here, not bsky.brid.gy. Also note

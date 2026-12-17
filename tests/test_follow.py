@@ -112,7 +112,7 @@ class RemoteFollowTest(TestCase):
         # https://console.cloud.google.com/errors/detail/CPn404XJ2rC6rAE;locations=global;time=P30D?project=bridgy-federated&inv=1&invt=Ab42rw
         mock_get.side_effect = requests.exceptions.InvalidURL('URL is baaad')
         got = self.client.post('/remote-follow?address=@x@.y&id=user.com&protocol=web')
-        self.assertEqual(["Couldn't fetch x@.y: URL is baaad"], get_flashed_messages())
+        self.assertEqual(["Couldn&#39;t fetch x@.y: URL is baaad"], get_flashed_messages())
         self.assertEqual(302, got.status_code)
         self.assertEqual('/web/user.com', got.headers['Location'])
 
@@ -161,7 +161,7 @@ class RemoteFollowTest(TestCase):
         got = self.client.post('/remote-follow?address=@foo@ba.r&id=user.com&protocol=web')
         self.assertEqual(302, got.status_code)
         self.assertEqual('/web/user.com', got.headers['Location'])
-        self.assertEqual(["Couldn't find remote follow link for @foo@ba.r"],
+        self.assertEqual(["Couldn&#39;t find remote follow link for @foo@ba.r"],
                          get_flashed_messages())
 
     def test_webfinger_error(self, mock_get):
@@ -364,7 +364,7 @@ class FollowTest(TestCase):
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
-            ["Couldn't find bridged activitypub account @bob.com@bob.com"],
+            ["Couldn&#39;t find bridged activitypub account @bob.com@bob.com"],
             get_flashed_messages())
 
     def test_callback_bad_addr(self, mock_get, mock_post):
@@ -381,8 +381,8 @@ class FollowTest(TestCase):
                                base_url='https://fed.brid.gy/')
 
         self.assertEqual([
-            "Couldn't fetch foo@.x: URL has an invalid label.",
-            "Couldn't find @foo@.x",
+            "Couldn&#39;t fetch foo@.x: URL has an invalid label.",
+            "Couldn&#39;t find @foo@.x",
         ], get_flashed_messages())
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
@@ -402,7 +402,7 @@ class FollowTest(TestCase):
 
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
-        self.assertEqual(["Couldn't load @foo@ba.r; they or their server may be blocking Bridgy Fed."],
+        self.assertEqual(["Couldn&#39;t load @foo@ba.r; they or their server may be blocking Bridgy Fed."],
                          get_flashed_messages())
         self.assertEqual([], Follower.query().fetch())
 
@@ -513,7 +513,7 @@ class FollowTest(TestCase):
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
-        self.assertEqual(["Couldn't find asdf"], get_flashed_messages())
+        self.assertEqual(["Couldn&#39;t find asdf"], get_flashed_messages())
         self.assertEqual([], Follower.query().fetch())
 
     def test_callback_bridged_bluesky_handle_error(self, mock_get, mock_post):
@@ -716,7 +716,7 @@ class FollowTest(TestCase):
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following?address=https://ba.r/actor',
                          resp.headers['Location'])
-        self.assertEqual(["Couldn't fetch your web site: foo"],
+        self.assertEqual(["Couldn&#39;t fetch your web site: foo"],
                          get_flashed_messages())
 
 
@@ -972,5 +972,5 @@ class UnfollowTest(TestCase):
         })
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
-        self.assertEqual(["Couldn't fetch your web site: foo"],
+        self.assertEqual(["Couldn&#39;t fetch your web site: foo"],
                          get_flashed_messages())

@@ -1,7 +1,6 @@
 """UI pages."""
 from datetime import timedelta
 from functools import wraps
-import html
 import itertools
 import logging
 import re
@@ -264,7 +263,7 @@ def login_to_user_key(login):
             if not (actor_id := webfinger.fetch_actor_url(handle)):
                 for msg in get_flashed_messages():
                     if 'HTTP 404' in msg:
-                        flash('You need to <a href="https://help.instagram.com/169559812696339">turn on fediverse sharing</a> first.', escape=False)
+                        flash(Markup('You need to <a href="https://help.instagram.com/169559812696339">turn on fediverse sharing</a> first.'))
                 return None
             return ActivityPub(id=actor_id).key
         case 'IndieAuth':
@@ -484,8 +483,8 @@ def set_username(user=None):
     except NotImplementedError:
         flash(f"Custom usernames aren't supported on {proto.PHRASE}.")
     except (ValueError, RuntimeError) as e:
-        flash(Markup("Couldn't set username on {} to {}: {}").format(
-            proto.PHRASE, username, e.args[0] if e.args else ''))
+        flash(Markup("Couldn't set username on {proto} to {username}: {err}").format(
+            proto=proto.PHRASE, username=username, err=e.args[0] if e.args else ''))
 
     return redirect('/settings')
 
@@ -514,7 +513,7 @@ def block(user=None):
             flash(str(err))
 
     if links:
-        flash(f"""OK, you're now blocking {', '.join(links)}.""", escape=False)
+        flash(Markup("OK, you're now blocking {}.").format(Markup(', ').join(links)))
 
     return redirect('/settings')
 
@@ -543,7 +542,7 @@ def unblock(user=None):
             flash(str(err))
 
     if links:
-        flash(f"""OK, you're not blocking {', '.join(links)}.""", escape=False)
+        flash(Markup("OK, you're not blocking {}.").format(Markup(', ').join(links)))
 
     return redirect('/settings')
 
@@ -615,7 +614,8 @@ def migrate_to_activitypub(user=None):
     common.create_task(queue='migrate-out', user=user.key.urlsafe(),
                        protocol=ActivityPub.LABEL)
 
-    flash(f"OK, we'll migrate your bridged account on {ActivityPub.PHRASE} to {to_user.html_link()}.", escape=False)
+    flash(Markup("OK, we'll migrate your bridged account on {proto} to {to}.").format(
+        proto=ActivityPub.PHRASE, to=to_user.html_link()))
     return redirect('/settings')
 
 
@@ -643,8 +643,7 @@ def migrate_to_atproto(user=None):
 
     pds_domain = util.domain_from_link(pds)
     if util.domain_or_parent_in(pds_domain, MAIN_PDS_DOMAINS):
-        flash(f"Sorry, we can't migrate to {html.escape(pds_domain, quote=False)}; it <a href='https://docs.bsky.app/blog/incoming-migration'>only allows accounts that it originally created</a>.",
-              escape=False)
+        flash(Markup("Sorry, we can't migrate to {}; it <a href='https://docs.bsky.app/blog/incoming-migration'>only allows accounts that it originally created</a>.").format(pds_domain))
         return redirect('/settings')
 
     client = lexrpc.Client(pds, requests_session=util.session)
@@ -774,8 +773,7 @@ def migrate_to_atproto_create_account(user=None):
     common.create_task(queue='migrate-out', user=user.key.urlsafe(),
                        auth=auth.key.urlsafe(), protocol=ATProto.LABEL)
 
-    flash(f"OK, we've migrated your bridged Atmosphere (Bluesky) account to {html.escape(resp['handle'])} on {html.escape(pds_domain)}. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only).",
-          escape=False)
+    flash(Markup("OK, we've migrated your bridged Atmosphere (Bluesky) account to {handle} on {pds}. To get notified if anything ever changes your account's identity (DID), try <a href='https://plckeeper.app/'>PLC Keeper</a> (currently iOS only).").format(handle=resp['handle'], pds=pds_domain))
     return redirect('/settings')
 
 
@@ -878,7 +876,7 @@ def update_profile(protocol, id):
     # a unique id and doesn't get de-duped
     update = user.handle_bare_object(user.obj, authed_as=user.key.id(), from_user=user)
     common.create_task(queue='receive', authed_as=user.key.id(), **update.to_request())
-    flash(f'Updating profile...', escape=False)
+    flash('Updating profile...')
 
     if user.LABEL == 'web':
         if user.status:

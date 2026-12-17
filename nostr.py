@@ -38,6 +38,7 @@ from granary.nostr import (
     uri_to_id,
 )
 from granary.source import PROTOCOL_URI_PREFIXES
+from markupsafe import Markup
 from requests import RequestException
 import secp256k1
 from websockets.exceptions import ConnectionClosedOK
@@ -90,7 +91,7 @@ class Nostr(User, Protocol):
     ABBREV = 'nostr'
     PHRASE = 'Nostr'
     LOGO_EMOJI = '𓅦'  # ostrich-ish bird
-    LOGO_HTML = '<img src="/static/nostr_logo.png">'
+    LOGO_HTML = Markup('<img src="/static/nostr_logo.png">')
     CONTENT_TYPE = 'application/json'
     URI_PREFIXES = PROTOCOL_URI_PREFIXES['nostr']
     'https://nostr-nips.com/nip-21'

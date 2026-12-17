@@ -34,7 +34,7 @@ Login prompt for our OAuth servers. Vars:
   <form method="post" action="{{ authorize_path }}" style="display: inline">
     <input name="state" type="hidden" value="{{ state }}">
     <input name="user_key" type="hidden" value="{{ user.key.urlsafe().decode() }}">
-    <button type="submit" class="btn-link">{{ user.html_link(pictures=True)|safe }}</button>
+    <button type="submit" class="btn-link">{{ user.html_link(pictures=True) }}</button>
   </form>
 </div>
 {% endfor %}

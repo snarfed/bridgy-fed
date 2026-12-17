@@ -39,10 +39,10 @@
   <div class="col-xs-2 field">User</div>
   <div class="col-xs-10 value">
     {% if user %}
-      {{ user.html_link()|safe }}
+      {{ user.html_link() }}
       &nbsp;(<a href="/admin/user/{{ user.key.urlsafe().decode() }}">admin</a>)
     {% else %}
-      {{ obj.actor_link()|safe }}
+      {{ obj.actor_link() }}
     {% endif %}
   </div>
 </div>

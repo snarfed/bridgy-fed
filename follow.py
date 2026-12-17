@@ -7,6 +7,7 @@
 import logging
 
 from flask import redirect, request, session
+from markupsafe import Markup
 from oauth_dropins import indieauth
 import requests
 from webutil import util
@@ -134,9 +135,10 @@ class FollowCallback(indieauth.Callback):
             flash(f'Bridge your site into {followee.PHRASE} first, then try following {addr} again.')
             return redirect(user.user_page_path('following'))
         elif not followee.is_enabled(Web):
-            msg = f"{addr} isn't bridged into {Web.PHRASE}"
+            msg = Markup("{addr} isn't bridged into {proto}").format(
+                addr=addr, proto=Web.PHRASE)
             if desc := followee.status_description():
-                msg += f': {desc}'
+                msg += Markup(': {}').format(desc)
             flash(msg)
             return redirect(user.user_page_path('following'))
 
@@ -157,7 +159,7 @@ class FollowCallback(indieauth.Callback):
         logger.info(f'Web.receive returned {resp}')
 
         link = common.pretty_link(followee.web_url(), text=addr)
-        flash(f'Followed {link}.', escape=False)
+        flash(Markup('Followed {}.').format(link))
         return redirect(user.user_page_path('following'))
 
 
@@ -232,7 +234,7 @@ class UnfollowCallback(indieauth.Callback):
         follower.put()
 
         link = common.pretty_link(followee.web_url())
-        flash(f'Unfollowed {link}.', escape=False)
+        flash(Markup('Unfollowed {}.').format(link))
         return redirect(user.user_page_path('following'))
 
 

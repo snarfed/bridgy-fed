@@ -31,6 +31,7 @@ from http_message_signatures import (
     MappingKeyResolver,
 )
 import http_sf
+from markupsafe import Markup
 import oauth_dropins.mastodon
 import oauth_dropins.pixelfed
 import oauth_dropins.threads
@@ -245,7 +246,7 @@ class ActivityPub(User, Protocol):
     ''
     LOGO_EMOJI = '⁂'
     ''
-    LOGO_HTML = '<img src="/static/fediverse_logo.svg">'
+    LOGO_HTML = Markup('<img src="/static/fediverse_logo.svg">')
     ''
     CONTENT_TYPE = as2.CONTENT_TYPE_LD_PROFILE
     ''
@@ -1820,7 +1821,8 @@ def postprocess_as2(activity, orig_obj=None, wrap=True):
                     continue
                 if content:
                     content += '<br><br>'
-                content += util.pretty_link(url, text=link.get('name'))
+                # not +=, since str + Markup escapes the str
+                content = f"{content}{util.pretty_link(url, text=link.get('name'))}"
         as2.set_content(obj_or_activity, content)
 
     activity['object'] = [

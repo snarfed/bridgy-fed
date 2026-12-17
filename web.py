@@ -1,7 +1,6 @@
 """Webmention protocol with microformats2 in HTML, aka the IndieWeb stack."""
 from datetime import timedelta, timezone
 import difflib
-import html
 import logging
 import re
 import statistics
@@ -15,6 +14,7 @@ from google.cloud import ndb
 from google.cloud.ndb import ComputedProperty
 from google.cloud.ndb.key import _MAX_KEYPART_BYTES
 from granary import as1, as2, atom, microformats2, rss
+from markupsafe import Markup
 import mf2util
 from oauth_dropins import indieauth
 from webutil import flask_util, util
@@ -823,9 +823,9 @@ def enable_web_site():
         logger.info(f'bad web id? {url}', exc_info=True)
         domain = None
 
-    invalid_msg = util.linkify(f'{html.escape(url, quote=False)} is not a <a href="/docs#web-get-started">valid or supported web site</a>', pretty=True)
+    invalid_msg = Markup(util.linkify(Markup('{} is not a <a href="/docs#web-get-started">valid or supported web site</a>').format(url), pretty=True))
     if not domain or not is_valid_domain(domain, allow_internal=False):
-        flash(invalid_msg, escape=False)
+        flash(invalid_msg)
         return render_template('enter_web_site.html'), 400
 
     if util.is_web(url) and urlparse(url).path.strip('/'):
@@ -843,7 +843,7 @@ def enable_web_site():
         raise
 
     if not user:
-        flash(invalid_msg, escape=False)
+        flash(invalid_msg)
         return render_template('enter_web_site.html'), 400
 
     user.put()
@@ -854,7 +854,7 @@ def enable_web_site():
 
     if user.status:
         desc = user.status_description() or user.status
-        flash(f'Sorry, we can\'t bridge {domain}: {desc}. <a href="/docs#web-get-started">More details.</a>', escape=False)
+        flash(Markup('Sorry, we can\'t bridge {domain}: {desc}. <a href="/docs#web-get-started">More details.</a>').format(domain=domain, desc=desc))
         return render_template('enter_web_site.html'), 400
 
     # only actually bridge once the user has confirmed on confirm_web_site.html

@@ -36,6 +36,7 @@ from granary.tests.test_nostr import (
     FakeConnection,
     PRIVKEY,
 )
+from markupsafe import Markup
 from webutil import flask_util, testutil, util
 from webutil.appengine_config import ndb_client
 from webutil import appengine_info
@@ -99,7 +100,7 @@ class Fake(User, protocol.Protocol):
     HAS_COPIES = True
     CHECK_FETCHED_IDS = False
     LOGO_EMOJI = '🤡'
-    LOGO_HTML = '<img src="fake-logo">'
+    LOGO_HTML = Markup('<img src="fake-logo">')
     SUPPORTED_AS1_TYPES = frozenset(
         tuple(as1.ACTOR_TYPES)
         + tuple(as1.POST_TYPES)

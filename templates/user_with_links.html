@@ -3,7 +3,7 @@
   {% if logo is not defined %}
     {% set logo = None %}
   {% endif %}
-  {{ user.html_link(pictures=True, logo=logo)|safe }}
+  {{ user.html_link(pictures=True, logo=logo) }}
 
   {% if user.enabled_protocols %}
     <form method="post" class="update-profile"
@@ -26,7 +26,7 @@
   {% set handle = user.handle_as(proto) or user.handle_or_id() %}
   <nobr title="{{ proto.PHRASE.removeprefix('the ') }} (bridged): {{ handle }}">
   {% if url %} <a rel="me" href="{{ url }}"> {% endif %}
-    <span class="logo">{{ (proto.LOGO_HTML or proto.LOGO_EMOJI)|safe }}</span>
+    <span class="logo">{{ (proto.LOGO_HTML or proto.LOGO_EMOJI) }}</span>
     <span style="unicode-bidi: isolate">{{ util.ellipsize(handle, chars=40) }}</span>
    {% if url %} </a> {% endif %}
   <button class="btn btn-default btn-copy glyphicon glyphicon-duplicate"

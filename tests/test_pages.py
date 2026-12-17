@@ -177,6 +177,19 @@ class PagesTest(TestCase):
 
         return auth
 
+    def test_flashed_messages(self):
+        with self.client.session_transaction() as sess:
+            sess['_flashes'] = [
+                ('message', Markup('<a href="http://x/">y</a>')),
+                ('message', 'a <b> c'),
+            ]
+
+        body = self.client.get('/docs').get_data(as_text=True)
+        self.assert_multiline_in("""\
+<div class="message shadow"><a href="http://x/">y</a></div>
+<div class="message shadow">a &lt;b&gt; c</div>
+""", body, ignore_blanks=True)
+
     def test_settings_web_user(self):
         self.make_logged_in_web_user()
 
@@ -542,7 +555,7 @@ class PagesTest(TestCase):
         got = self.client.post('/fa/fake:user/update-profile')
         self.assert_equals(302, got.status_code)
         self.assert_equals('/fa/fake:handle:user', got.headers['Location'])
-        self.assertEqual(['Couldn\'t update profile: foo'], get_flashed_messages())
+        self.assertEqual(['Couldn&#39;t update profile: foo'], get_flashed_messages())
 
     @patch.object(Fake, 'fetch', side_effect=ConnectionError('<script>alert(1)'))
     def test_update_profile_load_fails_escapes_html(self, _):
@@ -550,7 +563,7 @@ class PagesTest(TestCase):
 
         got = self.client.post('/fa/fake:%22%3E%3Cb%3Ex/update-profile')
         self.assert_equals(302, got.status_code)
-        self.assertEqual(['Couldn\'t update profile: &lt;script&gt;alert(1)'],
+        self.assertEqual(['Couldn&#39;t update profile: &lt;script&gt;alert(1)'],
                          get_flashed_messages())
 
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
@@ -1005,41 +1018,41 @@ quoting
         self.make_user('fake:foo', cls=Fake, enabled_protocols=['other'])
         got = self.client.post('/user-page', data={'id': 'un:kn:own'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(["Couldn't determine network for un:kn:own."],
+        self.assertEqual(["Couldn&#39;t determine network for un:kn:own."],
                          get_flashed_messages())
 
     def test_find_user_page_fake_not_found(self):
         got = self.client.post('/user-page', data={'id': 'fake:foo'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(["User fake:foo on fake-phrase isn't signed up."],
+        self.assertEqual(["User fake:foo on fake-phrase isn&#39;t signed up."],
                          get_flashed_messages())
 
     def test_find_user_page_other_not_enabled(self):
         self.make_user('other:foo', cls=OtherFake)
         got = self.client.post('/user-page', data={'id': 'other:foo'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(["User other:foo on other-phrase isn't signed up."],
+        self.assertEqual(["User other:foo on other-phrase isn&#39;t signed up."],
                          get_flashed_messages())
 
     def test_find_user_page_xss_unknown_protocol(self):
         """Test that HTML in id parameter is escaped for unknown protocol."""
         got = self.client.post('/user-page', data={'id': '<script>alert("xss")</script>'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(['Couldn\'t determine network for &lt;script&gt;alert("xss")&lt;/script&gt;.'],
+        self.assertEqual(['Couldn&#39;t determine network for &lt;script&gt;alert(&#34;xss&#34;)&lt;/script&gt;.'],
                          get_flashed_messages())
 
     def test_find_user_page_xss_user_not_found(self):
         """Test that HTML in id parameter is escaped for user not found."""
         got = self.client.post('/user-page', data={'id': 'fake:<script>alert("xss")</script>'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(['User fake:&lt;script&gt;alert("xss")&lt;/script&gt; on fake-phrase isn\'t signed up.'],
+        self.assertEqual(['User fake:&lt;script&gt;alert(&#34;xss&#34;)&lt;/script&gt; on fake-phrase isn&#39;t signed up.'],
                          get_flashed_messages())
 
     def test_find_user_page_invalid_nostr_bech32(self):
         """Test that invalid nostr bech32 ids don't crash."""
         got = self.client.post('/user-page', data={'id': 'npubinvalid'})
         self.assert_equals(404, got.status_code)
-        self.assertEqual(["User npubinvalid on Nostr isn't signed up."],
+        self.assertEqual(["User npubinvalid on Nostr isn&#39;t signed up."],
                          get_flashed_messages())
 
     def test_logout(self):
@@ -1175,7 +1188,7 @@ quoting
 
         body = resp.get_data(as_text=True)
         self.assert_multiline_in('Not bridging', body)
-        self.assert_multiline_in('because your account doesn&#39;t have a profile picture', body)
+        self.assert_multiline_in("because your account doesn't have a profile picture", body)
 
     def test_settings_on_patreon_login_sets_is_donor(self):
         mastodon_user, _ = self.make_logged_in_mastodon_user(
@@ -1301,7 +1314,7 @@ quoting
 
         resp = self.client.get(f'/settings?auth_entity={auth.urlsafe().decode()}')
         self.assertEqual(200, resp.status_code)
-        self.assertEqual(["Couldn't load @a@b.c from Mastodon; you or your server may be blocking Bridgy Fed."],
+        self.assertEqual(["Couldn&#39;t load @a@b.c from Mastodon; you or your server may be blocking Bridgy Fed."],
                          get_flashed_messages())
         self.assert_multiline_in('@a@b.c', resp.get_data(as_text=True))
 
@@ -1315,7 +1328,7 @@ quoting
         resp = self.client.get(f'/settings?auth_entity={auth.urlsafe().decode()}')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/login', resp.headers['Location'])
-        self.assertEqual(["Couldn't load @a@b.c from Mastodon; you or your server may be blocking Bridgy Fed."],
+        self.assertEqual(["Couldn&#39;t load @a@b.c from Mastodon; you or your server may be blocking Bridgy Fed."],
                          get_flashed_messages())
         self.assertIsNone(ActivityPub.get_by_id('http://b.c/a', allow_opt_out=True))
 
@@ -1325,7 +1338,7 @@ quoting
 
         resp = self.client.get(f'/settings?auth_entity={auth.urlsafe().decode()}')
         self.assertEqual(200, resp.status_code)
-        self.assertEqual(["Couldn't load @a@b.c from Mastodon."], get_flashed_messages())
+        self.assertEqual(["Couldn&#39;t load @a@b.c from Mastodon."], get_flashed_messages())
 
     @patch.object(util.session, 'get', return_value=requests_response(
         '<html></html>', content_type='text/html'))
@@ -1334,7 +1347,7 @@ quoting
 
         resp = self.client.get(f'/settings?auth_entity={auth.urlsafe().decode()}')
         self.assertEqual(200, resp.status_code)
-        self.assertEqual(["Couldn't load @a@b.c from Mastodon."], get_flashed_messages())
+        self.assertEqual(["Couldn&#39;t load @a@b.c from Mastodon."], get_flashed_messages())
 
     def test_settings_bad_auth_entity(self):
         self.make_logged_in_mastodon_user()
@@ -1629,8 +1642,8 @@ quoting
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/settings', resp.headers['Location'])
         self.assertEqual([
-            "foo doesn't look like a user or list, or we couldn't fetch it",
-            "bar doesn't look like a user or list, or we couldn't fetch it",
+            "foo doesn&#39;t look like a user or list, or we couldn&#39;t fetch it",
+            "bar doesn&#39;t look like a user or list, or we couldn&#39;t fetch it",
         ], get_flashed_messages())
 
     def test_block_atproto_unrecognized(self):
@@ -1653,7 +1666,7 @@ quoting
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/settings', resp.headers['Location'])
         self.assertEqual(
-            ["https://bsky.app/xyz/456 doesn't look like a user or list on the Atmosphere (Bluesky), or we couldn't fetch it"],
+            ["https://bsky.app/xyz/456 doesn&#39;t look like a user or list on the Atmosphere (Bluesky), or we couldn&#39;t fetch it"],
             get_flashed_messages())
 
     def test_toggle_notifs(self):
@@ -1760,7 +1773,7 @@ quoting
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/settings', resp.headers['Location'])
         self.assertEqual(
-            ["Couldn't load http://in.st/carol; you or your server may be blocking Bridgy Fed."],
+            ["Couldn&#39;t load http://in.st/carol; you or your server may be blocking Bridgy Fed."],
             get_flashed_messages())
         self.assertNotIn('movedTo', user.obj.key.get().as1)
 
@@ -1809,7 +1822,7 @@ quoting
         })
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/settings', resp.headers['Location'])
-        self.assertTrue(get_flashed_messages()[0].startswith("Couldn't connect"))
+        self.assertTrue(get_flashed_messages()[0].startswith('Couldn&#39;t connect'))
 
     @patch.object(util.session, 'get', return_value=requests_response({
         'did': 'did:web:new.pds.com',

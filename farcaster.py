@@ -32,6 +32,7 @@ from granary.generated.farcaster.request_response_pb2 import (
 )
 from granary.source import PROTOCOL_URI_PREFIXES
 import grpc
+from markupsafe import Markup
 from webutil import util
 
 import ids
@@ -55,7 +56,7 @@ class Farcaster(User, Protocol):
     ABBREV = 'fc'
     PHRASE = 'Farcaster'
     LOGO_EMOJI = '🏛️'
-    LOGO_HTML = '<img src="/static/farcaster_logo.png">'
+    LOGO_HTML = Markup('<img src="/static/farcaster_logo.png">')
     CONTENT_TYPE = 'application/octet-stream'
     URI_PREFIXES = PROTOCOL_URI_PREFIXES['farcaster']
     'https://github.com/farcasterxyz/protocol/discussions/123'
