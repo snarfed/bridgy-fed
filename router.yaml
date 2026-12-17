@@ -24,9 +24,6 @@ resources:
 network:
   name: projects/bridgy-federated/global/networks/default
 
-  # uncomment to serve external requests, eg getRepo XRPC calls
-  # instance_ip_mode: external
-
 env_variables:
   DATASTORE_DB: us-single-region
   PDS_HOST: atproto.brid.gy
