@@ -18,6 +18,7 @@ from google.cloud.ndb.model import get_multi, Model
 from granary import as1, as2, atom, microformats2, rss
 import jwt
 import lexrpc
+from markupsafe import Markup
 import oauth_dropins
 from oauth_dropins.bluesky import BlueskyAuth
 from oauth_dropins.patreon import PatreonAuth
@@ -483,8 +484,8 @@ def set_username(user=None):
     except NotImplementedError:
         flash(f"Custom usernames aren't supported on {proto.PHRASE}.")
     except (ValueError, RuntimeError) as e:
-        flash(f"Couldn't set username on {proto.PHRASE} to {html.escape(username, quote=False)}: {e}",
-              escape=False)
+        flash(Markup("Couldn't set username on {} to {}: {}").format(
+            proto.PHRASE, username, e.args[0] if e.args else ''))
 
     return redirect('/settings')
 

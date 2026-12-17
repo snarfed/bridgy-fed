@@ -28,6 +28,7 @@ from granary.tests.test_bluesky import (
 )
 import jwt
 import lexrpc
+from markupsafe import Markup
 from multiformats import CID
 from oauth_dropins.bluesky import BlueskyAuth
 from webutil.appengine_config import tasks_client
@@ -2935,7 +2936,11 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet […]
         with self.assertRaises(RuntimeError) as e:
             ATProto.set_username(user, 'ne.w')
 
-        self.assertIn("You'll need to connect that domain", str(e.exception))
+        msg = e.exception.args[0]
+        self.assertIsInstance(msg, Markup)
+        self.assertIn("You'll need to connect that domain", msg)
+        self.assertIn('<code>did:plc:user</code>', msg)
+        self.assertIn('<a href="https://bsky-debug.app/handle?handle=ne.w">', msg)
 
         self.assertEqual('han.dull.fa.brid.gy', user.handle_as(ATProto))
         repo = self.storage.load_repo('did:plc:user')

@@ -40,6 +40,7 @@ app = [
     'joserfc>=1.7.3',
     'libipld>=3.0.0',
     'lxml>=6.0',
+    'markupsafe>=3.0.3',
     'mf2util>=0.5.2',
     'multiformats>=0.3.1',
     'pyjwt>=2.14.0',

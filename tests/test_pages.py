@@ -10,6 +10,7 @@ from google.api_core.exceptions import PermissionDenied
 from google.cloud import ndb
 from google.cloud.tasks_v2.types import Task
 from granary import atom, microformats2, rss
+from markupsafe import Markup
 from oauth_dropins.bluesky import BlueskyAuth
 from oauth_dropins.indieauth import IndieAuth
 from oauth_dropins.mastodon import MastodonAuth
@@ -1492,7 +1493,8 @@ quoting
                          get_flashed_messages())
         self.assertEqual('yoozer', OtherFake.usernames['http://b.c/a'])
 
-    @patch.object(OtherFake, 'set_username', side_effect=RuntimeError('<em>foo</em>'))
+    @patch.object(OtherFake, 'set_username',
+                  side_effect=RuntimeError(Markup('<em>foo</em>')))
     def test_set_username_fails(self, _):
         user, _ = self.make_logged_in_mastodon_user(enabled_protocols=['other'])
 
@@ -1505,6 +1507,22 @@ quoting
         self.assertEqual('/settings', resp.headers['Location'])
         self.assertEqual(
             ["Couldn't set username on other-phrase to yoozer: <em>foo</em>"],
+            get_flashed_messages())
+        self.assertEqual({}, OtherFake.usernames)
+
+    @patch.object(OtherFake, 'set_username',
+                  side_effect=ValueError("<img src=x> isn't valid"))
+    def test_set_username_fails_escapes_html(self, _):
+        user, _ = self.make_logged_in_mastodon_user(enabled_protocols=['other'])
+
+        resp = self.client.post('/settings/set-username', data={
+            'key': user.key.urlsafe().decode(),
+            'protocol': 'other',
+            'username': '<img src=x>',
+        })
+        self.assertEqual(302, resp.status_code)
+        self.assertEqual(
+            ["Couldn't set username on other-phrase to &lt;img src=x&gt;: &lt;img src=x&gt; isn&#39;t valid"],
             get_flashed_messages())
         self.assertEqual({}, OtherFake.usernames)
 
