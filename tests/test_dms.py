@@ -663,8 +663,12 @@ class DmsTest(TestCase):
         for command in 'help', 'hello', '?':
             ExplicitFake.sent = []
             self.make_user(id='other.brid.gy', cls=Web)
-            alice = self.make_user(id='efake:alice', cls=ExplicitFake,
-                                   enabled_protocols=['other'], obj_as1={'x': 'y'})
+            alice = self.make_user(
+                id='efake:alice',
+                cls=ExplicitFake,
+                enabled_protocols=['other'],
+                obj_as1={'objectType': 'person', 'x': 'y'},
+            )
             obj = Object(our_as1={
                 **DM_BASE,
                 'content': command,
@@ -788,9 +792,13 @@ Hi! I'm a friendly bot that can help you bridge your account into the fediverse.
             ExplicitFake.sent = []
             with self.subTest(content=content):
                 self.make_user(id='bsky.brid.gy', cls=Web)
-                alice = self.make_user(id='efake:alice', cls=ExplicitFake,
-                                       enabled_protocols=['atproto'], obj_as1={'x': 'y'},
-                                       copies=[Target(protocol='atproto', uri='did:abc:123')])
+                alice = self.make_user(
+                    id='efake:alice',
+                    cls=ExplicitFake,
+                    enabled_protocols=['atproto'],
+                    obj_as1={'objectType': 'person', 'x': 'y'},
+                    copies=[Target(protocol='atproto', uri='did:abc:123')],
+                )
                 obj = Object(our_as1={
                     **DM_BASE,
                     'to': ['bsky.brid.gy'],

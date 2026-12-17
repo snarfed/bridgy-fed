@@ -4459,7 +4459,11 @@ class ProtocolReceiveTest(TestCase):
 
     def test_delete_opted_out_user_actor_object_delivers_to_followers(self):
         self.make_followers()
-        self.user.obj.our_as1 = {'id': 'fake:user', 'summary': '#nobridge'}
+        self.user.obj.our_as1 = {
+            'objectType': 'person',
+            'id': 'fake:user',
+            'summary': '#nobridge',
+        }
         self.user.obj.put()
 
         _, code = Fake.receive_as1({

@@ -1656,13 +1656,15 @@ class ObjectTest(TestCase):
         self.assertEqual(0, Object.query().count())
 
         user = ndb.Key(Web, 'user.com')
-        obj = Object.get_or_create('fake:foo', our_as1={'content': 'foo'},
-                                   source_protocol='fake', notify=[user])
+        obj = Object.get_or_create(
+            'fake:foo', our_as1={'author': 'fake:foo', 'content': 'foo'},
+            source_protocol='fake', notify=[user])
         check([obj], Object.query().fetch())
         self.assertTrue(obj.new)
         self.assertFalse(obj.changed)
         self.assertEqual('fake:foo', obj.key.id())
-        self.assertEqual({'content': 'foo', 'id': 'fake:foo'}, obj.as1)
+        self.assertEqual({'author': 'fake:foo', 'content': 'foo', 'id': 'fake:foo'},
+                         obj.as1)
         self.assertEqual('fake', obj.source_protocol)
         self.assertEqual([user], obj.notify)
 
@@ -1673,11 +1675,12 @@ class ObjectTest(TestCase):
         check([obj2], Object.query().fetch())
 
         # non-null **props should be populated
-        obj3 = Object.get_or_create('fake:foo', authed_as='fake:foo',
-                                    our_as1={'content': 'bar'},
-                                    source_protocol=None, notify=[])
+        obj3 = Object.get_or_create(
+            'fake:foo', authed_as='fake:foo', source_protocol=None,
+            our_as1={'author': 'fake:foo', 'content': 'bar'}, notify=[])
         self.assertEqual('fake:foo', obj3.key.id())
-        self.assertEqual({'content': 'bar', 'id': 'fake:foo'}, obj3.as1)
+        self.assertEqual({'author': 'fake:foo', 'content': 'bar', 'id': 'fake:foo'},
+                         obj3.as1)
         self.assertEqual('fake', obj3.source_protocol)
         self.assertEqual([user], obj3.notify)
         self.assertFalse(obj3.new)
@@ -1685,9 +1688,11 @@ class ObjectTest(TestCase):
         check([obj3], Object.query().fetch())
         check(obj3, Object.get_by_id('fake:foo'))
 
-        obj4 = Object.get_or_create('fake:foo', authed_as='fake:foo',
-                                    our_as1={'content': 'bar'})
-        self.assertEqual({'content': 'bar', 'id': 'fake:foo'}, obj4.as1)
+        obj4 = Object.get_or_create(
+            'fake:foo', authed_as='fake:foo',
+            our_as1={'author': 'fake:foo', 'content': 'bar'})
+        self.assertEqual(
+            {'author': 'fake:foo', 'content': 'bar', 'id': 'fake:foo'}, obj4.as1)
         self.assertFalse(obj4.new)
         self.assertFalse(obj4.changed)
         check(obj4, Object.get_by_id('fake:foo'))
@@ -1703,22 +1708,25 @@ class ObjectTest(TestCase):
         self.assertEqual(3, Object.query().count())
 
         # if no data property is set, don't clear existing data properties
-        obj7 = Object.get_or_create('http://b.ee/ff', as2={'a': 'b'}, mf2={'c': 'd'},
-                                    source_protocol='web')
+        obj7 = Object.get_or_create(
+            'http://b.ee/ff', source_protocol='web',
+            as2={'a': 'b', 'attributedTo': 'http://b.ee/ff'},
+            mf2={'c': 'd'})
         Object.get_or_create('http://b.ee/ff', authed_as='http://b.ee/ff',
                              users=[ndb.Key(Web, 'me')],
                              copies=[Target(protocol='ui', uri='http://foo')])
-        self.assert_object('http://b.ee/ff', as2={'a': 'b'}, mf2={'c': 'd'},
-                           users=[ndb.Key(Web, 'me')], source_protocol='web',
+        self.assert_object('http://b.ee/ff', source_protocol='web',
+                           as2={'a': 'b', 'attributedTo': 'http://b.ee/ff'},
+                           mf2={'c': 'd'}, users=[ndb.Key(Web, 'me')],
                            copies=[Target(protocol='ui', uri='http://foo')])
 
         # repeated properties should merge, not overwrite
         Object.get_or_create('http://b.ee/ff', authed_as='http://b.ee/ff',
                              users=[ndb.Key(Web, 'you')],
                              copies=[Target(protocol='ui', uri='http://bar')])
-        self.assert_object('http://b.ee/ff', as2={'a': 'b'}, mf2={'c': 'd'},
+        self.assert_object('http://b.ee/ff', source_protocol='web', mf2={'c': 'd'},
+                           as2={'a': 'b', 'attributedTo': 'http://b.ee/ff'},
                            users=[ndb.Key(Web, 'me'), ndb.Key(Web, 'you')],
-                           source_protocol='web',
                            copies=[Target(protocol='ui', uri='http://foo'),
                                    Target(protocol='ui', uri='http://bar')])
 
@@ -1753,9 +1761,13 @@ class ObjectTest(TestCase):
             Object.get_or_create('fake:update', authed_as='fake:eve',
                                  our_as1={'bar': 'biff'})
 
+    def test_check_owner_ownerless(self):
+        obj = Object(id='fake:foo', source_protocol='fake', our_as1={'foo': 'bar'})
+        obj.check_owner('fake:eve')
+
     def test_get_or_create_auth_check_normalize_profile_id(self):
         Object(id='https://www.foo.com', source_protocol='web',
-               our_as1={'foo': 'bar'}).put()
+               our_as1={'objectType': 'person', 'foo': 'bar'}).put()
         obj = Object.get_or_create('https://www.foo.com', authed_as='foo.com',
                                    our_as1={'foo': 'baz'})
         self.assertEqual({
@@ -1766,7 +1778,7 @@ class ObjectTest(TestCase):
     def test_get_or_create_auth_check_profile_id(self):
         # https://console.cloud.google.com/errors/detail/CMDC_cirnMT0FQ;time=P1D;locations=global?project=bridgy-federated
         Object(id='fake:profile:alice', source_protocol='fake',
-               our_as1={'x': 'y'}).put()
+               our_as1={'objectType': 'person', 'x': 'y'}).put()
 
         obj = Object.get_or_create('fake:profile:alice', authed_as='fake:alice',
                                    our_as1={'x': 'z'})
