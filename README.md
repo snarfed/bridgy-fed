@@ -55,6 +55,18 @@ gcloud -q beta app deploy --no-cache --project bridgy-federated *.yaml
 ```
 
 
+Our authlib fork
+---
+Our OAuth server, for ATProto OAuth and the Mastodon API, uses [authlib](https://github.com/authlib/authlib), but it needs features that upstream doesn't have yet. We maintain those in [our fork](https://github.com/snarfed/authlib), one branch per feature:
+
+* `rfc9126`: [Pushed Authorization Requests (PAR)](https://www.rfc-editor.org/rfc/rfc9126), server side.
+* `client-id-metadata`: [Client ID Metadata Documents (CIMD)](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/), server side.
+* `rfc9449`: [DPoP](https://www.rfc-editor.org/rfc/rfc9449), server side.
+* `response-mode-fragment`: `response_mode=fragment` for plain OAuth 2 authorization code grants, not just OpenID Connect, with the [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) `iss` parameter and errors in the requested response mode.
+
+The `all` branch has all four, as a linear series of commits on top of upstream's latest stable release branch, currently `release/1.9`. We install authlib from the `all` branch in [`requirements.txt`](https://github.com/snarfed/bridgy-fed/blob/main/requirements.txt). When updating the fork, rebase each feature branch onto that release branch, then rebuild `all` from them.
+
+
 How to add a new protocol
 ---
 
