@@ -46,7 +46,7 @@ Most of our risk is in key custody and operations:
 What we're doing:
 
 * **Move secrets into a secrets manager.**
-* **Use envelope encryption for keys,** with a managed KMS.
+* **Use [KMS envelope encryption](https://docs.cloud.google.com/kms/docs/envelope-encryption) for keys.**
 * **Narrow cloud and CI permissions.**
 * **Monitor [plc.directory](https://plc.directory/).**
 * **And more...**
@@ -65,7 +65,7 @@ See the [design doc](design.md) for more on the architecture and technical detai
 
 Bridgy Fed runs on Google Cloud, on four services in a single GCP project. That's the main production network trust boundary. These services deploy the same codebase, run as GCP's broadly privileged default service accounts with the same key-encryption key (A2) and secrets (A4), and have full access to the main VPC (including memcache) and datastore. An RCE in any one of them exposes all of them (KEY-4, INF-1).
 
-* **`frontend`** runs on [Cloud Run](https://cloud.google.com/run) and serves almost all external HTTP traffic: the web UI, webfinger, ActivityPub, ATProto XRPC, OAuth, the Mastodon API, etc. It's only reachable through our external load balancer. Admin endpoints on the load balancer go through [IAP](https://cloud.google.com/iap) (C14).
+* **`frontend`** runs on [Cloud Run](https://cloud.google.com/run) and serves almost all external HTTP traffic: the web UI, webfinger, ActivityPub, ATProto XRPC, OAuth, the Mastodon API, etc. `fed.brid.gy` reaches it through our external load balancer, where admin endpoints go through [IAP](https://cloud.google.com/iap) (C14). Our protocol subdomains, eg `ap.brid.gy` and `bsky.brid.gy`, are mapped to it directly.
 * **`router`** runs on [App Engine Flex](https://cloud.google.com/appengine/docs/flexible/). It runs task queue and cron handlers (C3).
 * **`hub`** runs on App Engine Flex. It serves the ATProto firehose and consumes the Bluesky, Nostr, and Farcaster firehoses. It's reachable directly, since it's a websocket server and client. Its internal endpoints authenticate requests themselves (C3).
 * **[Bounce](https://bounce.anew.social/)** runs on [App Engine standard](https://cloud.google.com/appengine/docs/standard/). It's a sibling app for migrating accounts between networks (C3).
@@ -152,6 +152,9 @@ Authentication and authorization:
 * **C7: One web account per domain**, subject to the [Public Suffix List](https://publicsuffix.org/). (I6, AUTH-7)
 * **C8: Public content only.** We drop non-public activities (`Protocol.check_supported`). We do handle DMs to/from the bot users, but we don't store them (`Object._pre_put_hook` etc).
 * **C26: SSL required for web page fetches.** Web site domains are their identity, so we use SSL as authentication for web sites when we fetch their posts and feeds.
+* **C30: Same-domain ActivityPub activities.** Our ActivityPub inbox rejects activities whose id or object id is on a different domain than their actor. (I1, I6, AUTH-1)
+* **C31: Move and migration aliases.** We only accept an inbound `Move` if the target actor, refetched, lists the source actor in its `alsoKnownAs` (`Protocol.handle_move`). Likewise, we only migrate a bridged account out to an ActivityPub account that lists it in its `alsoKnownAs` (`ActivityPub.check_can_migrate_out`). (I7, LIFE-7)
+* **C32: Account settings.** Settings pages require a logged in session for the account they modify (`pages.require_login`). Custom handles must resolve to the user's DID before we update PLC (`ATProto.set_username`). (I7)
 
 Web app:
 
@@ -159,8 +162,8 @@ Web app:
 * **C10: Session cookies** are `Secure`, `HttpOnly`, and use the [`__Host-` prefix](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes), so other subdomains can't set them. (WEB-8)
 * **C11: Signed notification tokens.** Notification links and form POST endpoints require a per-user JWT (`common.make_jwt`, `verify_jwt`) bound to the user, the object and the action scope. Those JWTs have a one week expiration. (WEB-6)
 * **C12: HTML escaping and CSP.** Templates use Jinja autoescaping. Our Content-Security-Policy only allows scripts from our own origin, with no inline scripts or `eval`, and we never serve user-controlled content as scripts: media is redirect-only, and responses are `nosniff`. (WEB-1)
-* **C13: No open redirects.** Redirect endpoints only redirect to bridged users' own domains and a fixed list of hosts. (WEB-7)
-* **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3). The Cloud Run frontend's default `run.app` URL is disabled, so it's only reachable through the load balancer. (ADM-*, INF-5)
+* **C13: No open redirects.** Redirect endpoints only redirect to bridged users' own domains and a fixed list of hosts. Remote follow only redirects to `http` and `https` subscribe templates from the follower's own instance. (WEB-7)
+* **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts, and only served on `fed.brid.gy`; other hostnames redirect them there. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3), and `router` only serves task and cron handlers. The Cloud Run frontend's default `run.app` URL is disabled. (ADM-*, INF-5)
 
 Outbound requests and abuse:
 
@@ -223,8 +226,6 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 ### 2.3 Account lifecycle: opt in and out, handles, migration
 
 **LIFE-1:** Internal only.
-
-**LIFE-3: Social-engineered web opt-out (M/L, P3)** via email from the web site's domain. Opt-out requests are checked manually, including DMARC, SPF and DKIM results. (Gmail effectively requires meaningful DMARC.)
 
 **LIFE-4:** Internal only.
 
@@ -378,13 +379,15 @@ Currently none.
   *Mitigated:* We now double-knock with [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) (C1).
 * **LIFE-2, WEB-5, INF-3:** Logs could contain OAuth tokens, migration passwords and DM text.  
   *Mitigated:* C20.  
-  *Accepted:* platform request logs (CR, GAE, load balancer) can stil contain secrets in query params on GETs. Similarly, external servers' logs for eg `migrate-to` DMs, `createAccount`, etc.
+  *Accepted:* platform request logs (CR, GAE, load balancer) can still contain secrets in query params on GETs. Similarly, external servers' logs for eg `migrate-to` DMs, `createAccount`, etc.
+* **LIFE-3:** Social-engineered web opt-out via email from a spoofed domain.  
+  *Mitigated:* Opt-out request domains are checked manually. [Gmail requires at least SPF or DKIM on all inbound emails.](https://support.google.com/mail/answer/81126)
 * **LIFE-5:** Deletes and opt-outs don't reach caches; edits don't always propagate.  
   *Accepted:* Inherent to federation. Documented.
 * **LIFE-6:** Bridge request DMs can be a harassment vector.  
   *Accepted:* Limited and sanitized (C18).
 * **LIFE-7:** Forced bridging via unverified `Move`.  
-  *Mitigated:* `handle_move` now refetches the target and checks its `alsoKnownAs`.
+  *Mitigated:* C31.
 * **SC-1:** Production installs several of our own libraries, and a few forks, at git HEAD.  
   *Accepted:* Only our own GitHub account can push to them, so pinning adds little against account takeover (SC-6).
 * **SC-2:** Deploys pull static assets from one of those libraries at HEAD.  
@@ -394,7 +397,7 @@ Currently none.
 * **SC-6:** Takeover of our GitHub account.  
   *Mitigated:* C22.
 * **SC-7:** GitHub Actions pinned by tag, not commit.  
-  *Accepted:* All of our actions are GitHub's own, and auto-merge only runs for Dependabot (C23).
+  *Accepted:* All of our actions are GitHub's own, and auto-merge only runs for Dependabot (C23). GHA workflow permissions are read only on all repos.
 * **WEB-1:** Cross-site scripting. Three [advisories](https://github.com/snarfed/bridgy-fed/security/advisories) for user input in flash messages, errors and templates, all fixed, and we've audited templates and messages.  
   *Mitigated:* C12.
 * **WEB-2:** Cross-site request forgery.  
