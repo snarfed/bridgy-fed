@@ -5796,6 +5796,12 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet […]
         post(lost_seq='4')
         self.assertEqual({2, 4}, firehose.lost_seqs)
 
+    def test_hub_modern_headers(self):
+        resp = hub.app.test_client().get('/liveness_check')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(flask_util.MODERN_HEADERS, {
+            name: resp.headers.get(name) for name in flask_util.MODERN_HEADERS})
+
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
     def test_send_article_creates_publication(self, mock_create_task):
         user = self.make_user_and_repo(verified_domain='fake.com', obj_as1={

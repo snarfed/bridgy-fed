@@ -96,6 +96,7 @@ app = Flask(__name__)
 app.json.compact = False
 app_dir = Path(__file__).parent
 app.config.from_pyfile(app_dir / 'config.py')
+app.after_request(flask_util.default_modern_headers)
 
 app.wsgi_app = flask_util.ndb_context_middleware(
     app.wsgi_app, client=appengine_config.ndb_client, **common.NDB_CONTEXT_KWARGS)
