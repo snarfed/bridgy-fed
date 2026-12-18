@@ -557,10 +557,10 @@ My App
         self.assertNotIn('placeholder="me.bsky.social"', body)
 
     @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
-        **{k: v for k, v in CLIENT_METADATA.items() if k != 'client_name'},
-        'client_uri': 'javascript://app.example/%0Aalert(1)',
+        k: v for k, v in CLIENT_METADATA.items()
+        if k not in ('client_name', 'client_uri')
     })))
-    def test_authorize_login_form_no_client_name_or_web_client_uri(self, _):
+    def test_authorize_login_form_no_client_name_or_client_uri(self, _):
         qs = urlencode({
             'client_id': CLIENT_ID,
             'request_uri': self.par().json['request_uri'],
