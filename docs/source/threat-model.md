@@ -164,6 +164,7 @@ Web app:
 * **C12: HTML escaping and CSP.** Templates use Jinja autoescaping, and HTML we build in Python, including flashed messages, uses `markupsafe.Markup`, which escapes interpolated values. Our Content-Security-Policy only allows scripts from our own origin, with no inline scripts or `eval`, and we never serve user-controlled content as scripts: media is redirect-only, and responses are `nosniff`. (WEB-1)
 * **C13: No open redirects.** Redirect endpoints only redirect to bridged users' own domains and a fixed list of hosts. Remote follow only redirects to `http` and `https` subscribe templates from the follower's own instance. (WEB-7)
 * **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts, and only served on `fed.brid.gy`; other hostnames redirect them there. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3), and `router` only serves task and cron handlers. The Cloud Run frontend's default `run.app` URL is disabled. (ADM-*, INF-5)
+* **C33: OAuth redirects and consent.** Mastodon API app registration rejects bad `redirect_uris` (`mastodon_oauth.create_app`). Client names and URLs are self-asserted, so the consent page also shows the redirect URI's host (`oauth_server.Proxy.authorize_response`). (WEB-4)
 
 Outbound requests and abuse:
 
@@ -235,15 +236,13 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 **WEB-3: Host header poisoning (M/L, P2).** A [past advisory](https://github.com/snarfed/bridgy-fed/security/advisories), fixed.  
 *Plan:* pin absolute URLs to configured domains, reject unknown `Host` headers in the app.
 
-**WEB-4: Bridgy Fed as an OAuth authorization server (H/M, P1)** for Mastodon API and ATProto OAuth clients, authenticating users via their upstream logins. The usual risks: `redirect_uri` matching, PKCE and DPoP misuse, code replay.  
+**WEB-4: Bridgy Fed as an OAuth authorization server (H/M, P1)** for Mastodon API and ATProto OAuth clients, authenticating users via their upstream logins. We validate `redirect_uris` and show their hosts. Otherwise, the usual risks, including PKCE and DPoP misuse and code replay (C33).  
 *Plan:* minimal scopes, short token lifetimes, refresh token rotation, a revocation UI, and a dedicated review of the OAuth server.
 
 
 ### 2.5 Admin and internal surfaces
 
 **ADM-1:** Internal only.
-
-**ADM-3:** Internal only.
 
 **ADM-5: Admin dashboard (H/L, P3)** can enable/disable bridging, trigger receive/send tasks, etc. Currently admin-only via IAP.  
 *Plan:* audit log admin actions with the admin's identity.
@@ -340,7 +339,7 @@ Currently none.
 2. **Start using Secrets Manager** ([#2495](https://github.com/snarfed/bridgy-fed/issues/2495)), then rotate every secret. (KEY-3)
 3. **Split keys:** KMS envelope encryption for encrypting private keys, and separate keys for tokens, sessions, internal APIs and other apps. (KEY-2, KEY-4)
 4. **PLC monitoring:** alert on any PLC operation we didn't create for the DIDs we host. (KEY-1, KEY-7)
-5. **OAuth server review:** short-lived tokens, refresh rotation, a revocation UI, and a `redirect_uri` audit. (WEB-4)
+5. **OAuth server review:** short-lived tokens, refresh rotation, and a revocation UI. (WEB-4)
 6. **Policy for rotation keys on migrated-out DIDs:** remove after a grace period, or make it an explicit, monitored recovery feature. (KEY-7)
 7. **Operator hygiene:** short-lived credentials. (ADM-6)
 
@@ -424,7 +423,8 @@ Currently none.
   *Mitigated:* Phishing-resistant (passkey/security key) 2FA (C28), IAP (C14), and audited.
 * **INF-6:** Patreon webhook signature check.  
   *Closed:* Constant-time comparison; HMAC-MD5 is still sound as a MAC (C21).
-* **ADM-3:** Internal only.
+* **ADM-3:** `/admin/hub` on the hub service has no authentication. It shows firehose subscriber state, including reverse DNS of client IPs.  
+  *Accepted:* Intentionally public.
 * **ADM-4:** Internal endpoints reachable directly from outside, skipping the load balancer and IAP.  
   *Closed:* External requests to task and cron handlers are rejected, and the Cloud Run frontend no longer serves any (C3, C14).
 * **ORG-3:** Vulnerability disclosure.  

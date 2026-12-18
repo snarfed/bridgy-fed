@@ -79,6 +79,16 @@ tests:
   - host: atproto.brid.gy
     path: /admin/hub
     service: projects/bridgy-federated/global/backendServices/hub
+
+    # to put this behind IAP:
+    # * make a new hub-admin backend service in the LB, with IAP on
+    # * route /admin/hub to hub-admin in url-map.yaml, and deploy it
+    #
+    # ...but it would still be accessible via
+    # atproto-hub.bridgy-federated.uc.r.appspot.com. to close that, we'd
+    # need to restrict hub's ingress to internal-and-cloud-load-balancing,
+    # and/or check the IAP JWT in the /admin/hub handler
+
   - host: atproto.brid.gy
     path: /xrpc/com.atproto.sync.subscribeRepos
     service: projects/bridgy-federated/global/backendServices/hub
