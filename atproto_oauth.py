@@ -184,7 +184,25 @@ class ClientIdMetadataDocument(cimd.ClientIdMetadataDocument):
                 and parsed.hostname == 'localhost'
                 and not parsed.port
                 and not parsed.path):
-            return super().resolve_client_id_metadata_document(client_id)
+            client = super().resolve_client_id_metadata_document(client_id)
+            if not client:
+                return None
+
+            # https://atproto.com/specs/oauth#authorization-request-fields
+            native = client.client_metadata.get('application_type') == 'native'
+            client_origin = (parsed.scheme, parsed.hostname, parsed.port)
+            for uri in client.redirect_uris:
+                redirect = urllib.parse.urlparse(uri)
+                redir_origin = (redirect.scheme, redirect.hostname, redirect.port)
+                if native:
+                    if redirect.scheme == 'https' and redir_origin != client_origin:
+                        logger.warning(f"{client_id} native https redirect_uri {uri} doesn't match client_id origin")
+                        raise cimd.InvalidClientMetadataDocumentError()
+                elif redirect.scheme != 'https':
+                    logger.warning(f'{client_id} web client has non-https redirect_uri {uri}')
+                    raise cimd.InvalidClientMetadataDocumentError()
+
+            return client
 
         # localhost client
         # https://atproto.com/specs/oauth#localhost-client-development

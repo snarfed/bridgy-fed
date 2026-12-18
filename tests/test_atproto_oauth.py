@@ -674,6 +674,33 @@ app.example
                         redirect_uri='https://evil.example/steal')
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
 
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **{k: v for k, v in CLIENT_METADATA.items() if k != 'application_type'},
+        'redirect_uris': ['http://app.example/callback'],
+    })))
+    def test_web_client_non_https_redirect_uri_rejected(self, _):
+        resp = self.par(redirect_uri='http://app.example/callback')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_client_metadata_document', resp.json['error'])
+
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **CLIENT_METADATA,
+        'application_type': 'native',
+        'redirect_uris': ['https://other.example/callback'],
+    })))
+    def test_native_client_https_redirect_uri_other_origin_rejected(self, _):
+        resp = self.par(redirect_uri='https://other.example/callback')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_client_metadata_document', resp.json['error'])
+
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **CLIENT_METADATA,
+        'application_type': 'native',
+    })))
+    def test_native_client_https_redirect_uri_same_origin(self, _):
+        resp = self.par()
+        self.assertEqual(201, resp.status_code, resp.get_data(as_text=True))
+
     #
     # confidential clients, https://atproto.com/specs/oauth#confidential-clients
     #
