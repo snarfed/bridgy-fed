@@ -204,9 +204,37 @@ def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION):
 
             return val
 
+        wrapped._memoize = {'key': key, 'version': version}
         return wrapped
 
     return decorator
+
+
+def evict_memoize(fn, *args, _key_val=None, **kwargs):
+    """Evicts a cached value from a :func:`memoize` decorated function.
+
+    If ``fn`` was decorated with a ``key`` function, pass the value it returns in
+    ``_key_val`` instead of ``args`` and ``kwargs``.
+
+    Args:
+      fn (callable): function or method decorated with :func:`memoize`
+      args: positional args to ``fn``
+      _key_val: return value of ``fn``'s ``key`` function
+      kwargs: keyword args to ``fn``
+    """
+    memoized = getattr(fn, '_memoize', None)
+    assert memoized, f'{fn.__qualname__} is not memoized'
+
+    if memoized['key']:
+        assert _key_val is not None and not args and not kwargs, \
+            f'{fn.__qualname__} has a key fn; pass only _key_val'
+        args = (_key_val,)
+    else:
+        assert _key_val is None, f"{fn.__qualname__} doesn't have a key fn"
+
+    cache_key = memoize_key(fn, *args, _version=memoized['version'], **kwargs)
+    logger.info(f'evicting {cache_key}')
+    pickle_memcache.delete(cache_key)
 
 
 def evict(entity_key):

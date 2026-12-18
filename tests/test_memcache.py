@@ -9,7 +9,13 @@ from activitypub import ActivityPub
 from atproto import ATProto
 import config
 import memcache
-from memcache import memoize, memoize_key, pickle_memcache, task_eta
+from memcache import (
+    evict_memoize,
+    memoize,
+    memoize_key,
+    pickle_memcache,
+    task_eta,
+)
 from models import Follower, get_original_user_key, Object, Target
 from webutil import util
 from webutil.testutil import NOW, requests_response
@@ -218,6 +224,62 @@ class MemcacheTest(TestCase):
 
         self.assertEqual('5', foo(5))
         self.assertEqual([5], calls)
+
+    def test_evict_memoize(self):
+        calls = []
+
+        @memoize(version='x')
+        def foo(x, y=2):
+            calls.append(x)
+            return str(x)
+
+        self.assertEqual('5', foo(5))
+        self.assertEqual('6', foo(6))
+        self.assertEqual([5, 6], calls)
+
+        evict_memoize(foo, 5, y=2)
+        self.assertEqual('5', foo(5))
+        self.assertEqual('6', foo(6))
+        self.assertEqual([5, 6, 5], calls)
+
+    def test_evict_memoize_key_fn(self):
+        calls = []
+
+        @memoize(key=lambda x: x + 1)
+        def foo(x):
+            calls.append(x)
+            return str(x)
+
+        self.assertEqual('5', foo(5))
+        self.assertEqual([5], calls)
+
+        evict_memoize(foo, _key_val=6)
+        self.assertEqual('5', foo(5))
+        self.assertEqual([5, 5], calls)
+
+    def test_evict_memoize_key_val_mismatch(self):
+        @memoize(key=lambda x: x + 1)
+        def with_key_fn(x):
+            pass
+
+        @memoize()
+        def without_key_fn(x):
+            pass
+
+        def not_memoized(x):
+            pass
+
+        with self.assertRaises(AssertionError):
+            evict_memoize(with_key_fn, 5)
+
+        with self.assertRaises(AssertionError):
+            evict_memoize(with_key_fn, 5, _key_val=6)
+
+        with self.assertRaises(AssertionError):
+            evict_memoize(without_key_fn, _key_val=6)
+
+        with self.assertRaises(AssertionError):
+            evict_memoize(not_memoized, 5)
 
     @patch('memcache.KEY_MAX_LEN', new=10)
     def test_key(self):

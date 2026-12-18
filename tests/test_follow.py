@@ -224,6 +224,31 @@ class FollowTest(TestCase):
             self.req('https://ba.r/.well-known/webfinger?resource=acct:foo@ba.r'),
         ))
 
+    def test_callback_evicts_cached_following_page(self, mock_get, mock_post):
+        mock_get.side_effect = (
+            requests_response(''),  # indieauth https://alice.com fetch for user json
+            self.as2_resp(FOLLOWEE),
+            self.as2_resp(FOLLOWEE),
+        )
+        mock_post.side_effect = (
+            requests_response('me=https://alice.com'),
+            requests_response('OK'),  # AP Follow to inbox
+        )
+
+        resp = self.client.get('/web/alice.com/following',
+                               base_url='https://fed.brid.gy/')
+        self.assertIn('No one yet', resp.get_data(as_text=True))
+
+        state = store_indieauth_state('https://ba.r/actor')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
+        self.assertEqual(302, resp.status_code)
+
+        follower = Follower.query().get()
+        resp = self.client.get('/web/alice.com/following',
+                               base_url='https://fed.brid.gy/')
+        self.assertIn(f'value="{follower.key.id()}"', resp.get_data(as_text=True))
+
     def test_callback_url(self, mock_get, mock_post):
         mock_get.side_effect = (
             requests_response(''),  # indieauth https://alice.com fetch for user json
@@ -759,6 +784,27 @@ class UnfollowTest(TestCase):
         resp = self.client.get(f'/unfollow/callback?code=my_code&state={self.state}',
                                base_url='https://fed.brid.gy/')
         self.check(resp, UNDO_FOLLOW, mock_get, mock_post)
+
+    def test_callback_evicts_cached_following_page(self, mock_get, mock_post):
+        # oauth-dropins indieauth https://alice.com fetch for user json
+        mock_get.return_value = requests_response('')
+        mock_post.side_effect = (
+            requests_response('me=https://alice.com'),
+            requests_response('OK'),  # AP Undo Follow to inbox
+        )
+
+        resp = self.client.get('/web/alice.com/following',
+                               base_url='https://fed.brid.gy/')
+        self.assertIn(f'value="{self.follower.key.id()}"',
+                      resp.get_data(as_text=True))
+
+        resp = self.client.get(f'/unfollow/callback?code=my_code&state={self.state}',
+                               base_url='https://fed.brid.gy/')
+        self.assertEqual(302, resp.status_code)
+
+        resp = self.client.get('/web/alice.com/following',
+                               base_url='https://fed.brid.gy/')
+        self.assertIn('No one yet', resp.get_data(as_text=True))
 
     def test_callback_last_follow_object_str(self, mock_get, mock_post):
         to = self.follower.to.get()
