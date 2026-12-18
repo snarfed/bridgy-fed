@@ -823,7 +823,8 @@ def enable_web_site():
         logger.info(f'bad web id? {url}', exc_info=True)
         domain = None
 
-    invalid_msg = Markup(util.linkify(Markup('{} is not a <a href="/docs#web-get-started">valid or supported web site</a>').format(url), pretty=True))
+    invalid_msg = Markup('{} is not a <a href="/docs#web-get-started">valid or supported web site</a>').format(
+        util.linkify(url, pretty=True))
     if not domain or not is_valid_domain(domain, allow_internal=False):
         flash(invalid_msg)
         return render_template('enter_web_site.html'), 400
