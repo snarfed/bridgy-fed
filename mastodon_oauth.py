@@ -7,6 +7,7 @@ import hmac
 import logging
 import secrets
 import time
+from urllib.parse import urlparse
 
 from authlib.integrations.flask_oauth2 import ResourceProtector
 from authlib.oauth2.rfc6749 import (
@@ -40,6 +41,7 @@ CLIENT_TYP = 'mastodon-oauth-client'
 TOKEN_TYP = 'mastodon-oauth-token'
 CODE_TYP = 'mastodon-oauth-code'
 OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob'
+BAD_REDIRECT_SCHEMES = ('javascript', 'data', 'file', 'vbscript')
 
 
 def client_secret_for(client_id):
@@ -220,6 +222,16 @@ def create_app():
         error('Missing required parameter: redirect_uris', status=400)
     if isinstance(redirect_uris, str):
         redirect_uris = redirect_uris.split()
+    if (not isinstance(redirect_uris, list)
+            or not all(isinstance(uri, str) for uri in redirect_uris)):
+        error('redirect_uris must be a string or list of strings', status=400)
+
+    for uri in redirect_uris:
+        # https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
+        if '#' in uri:
+            error(f"redirect_uri {uri} can't have a fragment", status=400)
+        if urlparse(uri).scheme in BAD_REDIRECT_SCHEMES:
+            error(f'redirect_uri {uri} has an unsupported scheme', status=400)
 
     website = params.get('website') or ''
     client_id = encode_jwt({

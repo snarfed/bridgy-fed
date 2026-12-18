@@ -123,6 +123,33 @@ class MastodonOAuthTest(TestCase):
         self.assertEqual(['https://app.example/1', 'https://app.example/2'],
                          resp.json['redirect_uris'])
 
+    def test_register_app_redirect_uris_not_list_of_strings(self):
+        for redirect_uris in ({'x': 'https://app.example/'}, 3,
+                              ['https://app.example/', 3]):
+            with self.subTest(redirect_uris=redirect_uris):
+                resp = self.client.post('/api/v1/apps', json={
+                    'client_name': 'My App',
+                    'redirect_uris': redirect_uris,
+                }, base_url=BASE_URL)
+                self.assertEqual(400, resp.status_code)
+
+    def test_register_app_redirect_uri_fragment(self):
+        resp = self.client.post('/api/v1/apps', data={
+            'client_name': 'My App',
+            'redirect_uris': 'https://app.example/callback#foo',
+        }, base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
+
+    def test_register_app_redirect_uri_bad_scheme(self):
+        for redirect_uri in ('javascript:alert(1)', 'JavaScript://app.example/%0Aalert(1)',
+                             'data:text/html,foo', 'vbscript:foo'):
+            with self.subTest(redirect_uri=redirect_uri):
+                resp = self.client.post('/api/v1/apps', data={
+                    'client_name': 'My App',
+                    'redirect_uris': f'https://app.example/callback {redirect_uri}',
+                }, base_url=BASE_URL)
+                self.assertEqual(400, resp.status_code)
+
     def test_metadata(self):
         resp = self.client.get('/.well-known/oauth-authorization-server',
                                base_url=BASE_URL)
