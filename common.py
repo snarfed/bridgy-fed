@@ -323,8 +323,9 @@ def log_request():
     logger.info(f'Params:\n' + '\n'.join(
         f'{k} = {v[:1000]}'
         for k, v in request.values.items()
-        # the migrate-to DM command has a password
-        if not (k == 'content' and v.strip().lower().startswith('migrate-to'))
+        # the migrate-to DM command has a password. check anywhere in any
+        # value, since it may be after an @-mention, in HTML, in JSON, etc
+        if 'migrate-to' not in v.lower()
     ))
 
 

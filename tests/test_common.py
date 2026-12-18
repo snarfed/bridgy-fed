@@ -162,6 +162,19 @@ class CommonTest(TestCase):
         self.assertIn('fake:dm', output)
         self.assertNotIn('Hunter2', output)
 
+    def test_log_request_redacts_migrate_to_after_mention(self):
+        with app.test_request_context('/', method='POST', data={
+            'id': 'fake:dm',
+            'content': '<p><a href="https://bsky.brid.gy/">@bsky.brid.gy</a> migrate-to new.pds.com alice@pds.com aly.ce Hunter2</p>',
+            'object': '{"content": "@bsky.brid.gy MIGRATE-TO new.pds.com alice@pds.com aly.ce Hunter3"}',
+        }), self.assertLogs() as logs:
+            common.log_request()
+
+        output = '\n'.join(logs.output)
+        self.assertIn('fake:dm', output)
+        self.assertNotIn('Hunter2', output)
+        self.assertNotIn('Hunter3', output)
+
     def test_bot_user_ids(self):
         self.make_user('fa.brid.gy', cls=Web, ap_subdomain='fa',
                        copies=[Target(protocol='efake', uri='efake:fa-bot'),
