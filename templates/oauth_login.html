@@ -6,6 +6,8 @@ Login prompt for our OAuth servers. Vars:
    authorize_path (str)
    client_name (str)
    client_url (str, optional)
+   redirect_url (str, optional): root URL of the redirect_uri
+   redirect_host (str, optional): domain of the redirect_uri
    existing_logins (sequence of User)
    state (str)
    permissions (sequence of str; English descriptions of the client's requested scopes
@@ -25,6 +27,10 @@ Login prompt for our OAuth servers. Vars:
 {% for permission in permissions %}
   {{ permission }}<br>
 {% endfor %}
+{% endif %}
+
+{% if redirect_host %}
+<p class="row big">You'll then be sent to <strong><a href="{{ redirect_url }}">{{ redirect_host }}</a></strong>.</p>
 {% endif %}
 
 <p class="row big">Choose an account:</p>

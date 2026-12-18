@@ -409,10 +409,19 @@ class Proxy:
                        or util.domain_from_link(client_uri)
                        or client_id)
 
+        # client_name and client_uri are self-asserted, so show where the code
+        # will actually go
+        redirect_url = redirect_host = None
+        if util.is_web(grant.redirect_uri):
+            redirect_url = urljoin(grant.redirect_uri, '/')
+            redirect_host = util.domain_from_link(grant.redirect_uri, minimize=False)
+
         return common.render_template(
             'oauth_login.html',
             client_name=client_name,
             client_url=client_uri,
+            redirect_url=redirect_url,
+            redirect_host=redirect_host,
             state=request.query_string.decode(),
             permissions=cls.describe_scopes(grant.request.scope),
             existing_logins=logins,

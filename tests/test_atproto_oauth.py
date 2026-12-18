@@ -549,6 +549,7 @@ class ATProtoOAuthTest(TestCase):
 <a href="https://app.example/home">
 My App
 </a>""", body, body)
+        self.assertIn("""You'll then be sent to <strong><a href="https://app.example/">app.example</a></strong>.""", body)
         self.assertNotIn(CLIENT_ID, body)
         self.assertIn('placeholder="mastodon.social"', body)
         self.assertIn('placeholder="example.com"', body)

@@ -159,6 +159,24 @@ My App
 </strong>""", body, body)
         self.assertNotIn('javascript:', body)
 
+    def test_authorize_shows_redirect_host(self):
+        app = self.register_app(website='https://app.example/home',
+                                redirect_uris='https://other.example/callback')
+        qs = self.authorize_query(app['client_id'],
+                                  redirect_uri='https://other.example/callback')
+        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+        self.assertEqual(200, resp.status_code)
+        self.assert_multiline_in("""\
+You'll then be sent to <strong><a href="https://other.example/">other.example</a></strong>.""",
+            resp.get_data(as_text=True))
+
+    def test_authorize_no_redirect_host_for_non_web_redirect_uri(self):
+        app = self.register_app(redirect_uris='my-app://callback')
+        qs = self.authorize_query(app['client_id'], redirect_uri='my-app://callback')
+        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+        self.assertEqual(200, resp.status_code)
+        self.assertNotIn("You'll then be sent to", resp.get_data(as_text=True))
+
     def test_authorize_shows_existing_logins_and_fresh_login_forms(self):
         """If the browser already has a Bridgy Fed session login, /oauth/authorize
         should list it as a chooser option *and* still show the normal login
