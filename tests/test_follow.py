@@ -17,6 +17,7 @@ from .testutil import ExplicitFake, Fake, TestCase
 
 from activitypub import ActivityPub
 from domains import unwrap
+from flask_app import app
 import ids
 from models import Follower, Object
 from web import Web
@@ -235,8 +236,9 @@ class FollowTest(TestCase):
             requests_response('OK'),  # AP Follow to inbox
         )
 
-        resp = self.client.get('/web/alice.com/following',
-                               base_url='https://fed.brid.gy/')
+        logged_out = app.test_client()
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
         self.assertIn('No one yet', resp.get_data(as_text=True))
 
         state = store_indieauth_state('https://ba.r/actor')
@@ -245,8 +247,8 @@ class FollowTest(TestCase):
         self.assertEqual(302, resp.status_code)
 
         follower = Follower.query().get()
-        resp = self.client.get('/web/alice.com/following',
-                               base_url='https://fed.brid.gy/')
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
         self.assertIn(f'value="{follower.key.id()}"', resp.get_data(as_text=True))
 
     def test_callback_url(self, mock_get, mock_post):
@@ -793,8 +795,9 @@ class UnfollowTest(TestCase):
             requests_response('OK'),  # AP Undo Follow to inbox
         )
 
-        resp = self.client.get('/web/alice.com/following',
-                               base_url='https://fed.brid.gy/')
+        logged_out = app.test_client()
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
         self.assertIn(f'value="{self.follower.key.id()}"',
                       resp.get_data(as_text=True))
 
@@ -802,8 +805,32 @@ class UnfollowTest(TestCase):
                                base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
 
-        resp = self.client.get('/web/alice.com/following',
-                               base_url='https://fed.brid.gy/')
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
+        self.assertIn('No one yet', resp.get_data(as_text=True))
+
+    def test_start_existing_session_evicts_cached_following_page(self, _, mock_post):
+        mock_post.return_value = requests_response('OK')  # AP Undo Follow to inbox
+
+        logged_out = app.test_client()
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
+        self.assertIn(f'value="{self.follower.key.id()}"',
+                      resp.get_data(as_text=True))
+
+        with self.client.session_transaction(base_url='https://fed.brid.gy/') as sess:
+            sess['indieauthed-me'] = 'https://alice.com'
+
+        resp = self.client.post('/unfollow/start', base_url='https://fed.brid.gy/',
+                                data={
+                                    'me': 'https://alice.com',
+                                    'key': self.follower.key.id(),
+                                })
+        self.assertEqual(302, resp.status_code)
+        self.assertEqual('/web/alice.com/following', resp.headers['Location'])
+
+        resp = logged_out.get('/web/alice.com/following',
+                              base_url='https://fed.brid.gy/')
         self.assertIn('No one yet', resp.get_data(as_text=True))
 
     def test_callback_last_follow_object_str(self, mock_get, mock_post):

@@ -27,6 +27,7 @@ app = [
     'cryptography>=49.0.0',
     'domain2idna>=1.12.4',
     'flask>=3.0.0',
+    'flask-caching>=2.5.1',
     'google-api-python-client>=2.197.0',
     'google-cloud-dns>=0.37.0',
     'google-cloud-error-reporting>=1.15.0',

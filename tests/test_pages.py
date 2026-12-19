@@ -818,6 +818,31 @@ class PagesTest(TestCase):
         self.assertIn('@follow@stored', body)
         self.assertIn('@me@masto', body)
 
+    def test_following_session_bypasses_cache(self):
+        self.make_user('https://inst/user', cls=ActivityPub,
+                       enabled_protocols=['fake'],
+                       obj_as1=ACTOR_WITH_PREFERRED_USERNAME)
+
+        # ActivityPub user pages go through activitypub.follower_collection
+        paths = ('/web/user.com/following', '/ap/@me@inst/following')
+
+        self.make_logged_in_mastodon_user()
+        for path in paths:
+            with self.subTest(path=path):
+                got = self.client.get(path)
+                self.assertEqual(200, got.status_code)
+                self.assertIn('id="logins"', got.get_data(as_text=True))
+
+        with self.client.session_transaction() as sess:
+            sess.clear()
+
+        for path in paths:
+            with self.subTest(path=path):
+                got = self.client.get(path)
+                self.assertEqual(200, got.status_code)
+                self.assertNotIn('id="logins"', got.get_data(as_text=True))
+                self.assertEqual('Cookie', got.headers['Vary'])
+
     def test_following_empty(self):
         got = self.client.get('/web/user.com/following')
         self.assert_equals(200, got.status_code)

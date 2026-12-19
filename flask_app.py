@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 import arroba.server
 from arroba import xrpc_identity, xrpc_actor, xrpc_repo, xrpc_server, xrpc_sync
 from flask import Blueprint, Flask, g, request
+from flask_caching import Cache
 from werkzeug.middleware.proxy_fix import ProxyFix
 from google.api_core.exceptions import PermissionDenied
 from google.cloud.ndb import Key
@@ -24,6 +25,7 @@ from webutil import (
 )
 
 import common
+import memcache
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,12 @@ app.config.from_pyfile(app_dir / 'config.py')
 app.url_map.converters['regex'] = flask_util.RegexConverter
 app.after_request(flask_util.default_modern_headers)
 app.post(flask_util.CSP_REPORT_PATH)(flask_util.csp_report)
+
+# HTTP response cache. use with flask_util.cached
+cache = Cache(app, config={
+    'CACHE_TYPE': 'MemcachedCache',
+    'CACHE_MEMCACHED_SERVERS': memcache.pickle_memcache,
+})
 
 # quick and dirty WAF, so that we don't incur the complexity and cost of using
 # a GCP LB and Cloud Armor

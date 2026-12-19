@@ -58,7 +58,7 @@ from domains import (
     PROTOCOL_DOMAINS,
 )
 from farcaster import Farcaster
-from flask_app import app
+from flask_app import app, cache
 from flask import redirect
 import ids
 import memcache
@@ -894,8 +894,7 @@ def update_profile(protocol, id):
 
 @app.get(f'/<any({",".join(PROTOCOLS)}):protocol>/<id>/<any(followers,following):collection>')
 @canonicalize_request_domain(PRIMARY_DOMAIN)
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda *args, **kwargs: (args, kwargs, request.args.to_dict()))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(CACHE_CONTROL)
 @no_paging
 def followers_or_following(protocol, id, collection):

@@ -15,10 +15,9 @@ from webutil.flask_util import error, flash
 from werkzeug.exceptions import BadGateway, HTTPException
 
 from activitypub import ActivityPub
-from flask_app import app
+from flask_app import app, cache
 import common
 from domains import DOMAINS
-import memcache
 from models import Follower, load_user, Object, PROTOCOLS
 import pages
 from protocol import Protocol
@@ -159,11 +158,8 @@ class FollowCallback(indieauth.Callback):
 
         resp = Web.receive(follow_obj, authed_as=domain, internal=True)
         logger.info(f'Web.receive returned {resp}')
-        memcache.evict_memoize(pages.followers_or_following, _key_val=((), {
-            'protocol': user.ABBREV,
-            'id': user.handle_or_id(),
-            'collection': 'following',
-        }, {}))
+        cache.delete_cached(pages.followers_or_following,
+                            path=user.user_page_path('following'))
 
         link = common.pretty_link(followee.web_url(), text=addr)
         flash(Markup('Followed {}.').format(link))
@@ -239,11 +235,8 @@ class UnfollowCallback(indieauth.Callback):
 
         follower.status = 'inactive'
         follower.put()
-        memcache.evict_memoize(pages.followers_or_following, _key_val=((), {
-            'protocol': user.ABBREV,
-            'id': user.handle_or_id(),
-            'collection': 'following',
-        }, {}))
+        cache.delete_cached(pages.followers_or_following,
+                            path=user.user_page_path('following'))
 
         link = common.pretty_link(followee.web_url())
         flash(Markup('Unfollowed {}.').format(link))

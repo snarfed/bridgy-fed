@@ -52,7 +52,7 @@ from webutil.util import (
 from werkzeug.exceptions import BadGateway, HTTPException
 from werkzeug.http import parse_dict_header
 
-from flask_app import app
+from flask_app import app, cache
 import common
 from common import (
     CACHE_CONTROL,
@@ -2448,8 +2448,7 @@ def maybe_handle_quote_accept(accept):
 # backward compatibility
 @app.route(f'/<regex("{DOMAIN_RE.pattern}"):id>/<any(followers,following):collection>',
            methods=['GET', 'HEAD'])
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda **kwargs: (request.method, request.url))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(CACHE_CONTROL)
 def follower_collection(id, collection):
     """ActivityPub Followers and Following collections.
