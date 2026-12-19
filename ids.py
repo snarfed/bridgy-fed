@@ -180,6 +180,17 @@ def translate_user_id(*, id, from_, to, external=False):
         # same protocol: return the fully canonicalized id
         return normalize_user_id(id=id, proto=from_)
 
+    # check for an original user first, before loading the native user. copy ids
+    # usually don't have native users, and ndb doesn't cache misses
+    if from_.LABEL in COPIES_PROTOCOLS:
+        if orig := models.get_original_user_key(id):
+            if orig.kind() == to._get_kind():
+                # if orig isn't bridged to from_ any more, its copy id is stale
+                orig_user = orig.get()
+                if orig_user and orig_user.is_enabled(from_):
+                    return orig.id()
+                logger.info(f"{id}'s original user {orig.id()} isn't enabled for {from_.LABEL}, ignoring")
+
     # follow use_instead
     user = from_.get_by_id(id, allow_opt_out=True)
     if user:
@@ -187,11 +198,6 @@ def translate_user_id(*, id, from_, to, external=False):
         if to.LABEL in COPIES_PROTOCOLS:
             if copy := user.get_copy(to):
                 return copy
-
-    if from_.LABEL in COPIES_PROTOCOLS:
-        if orig := models.get_original_user_key(id):
-            if orig.kind() == to._get_kind():
-                return orig.id()
 
     if (external and user and (external_id := user.get_external_id(to))
             and not user.is_enabled(to)):

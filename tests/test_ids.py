@@ -76,17 +76,17 @@ class IdsTest(TestCase):
         Web(id='nostr.brid.gy', ap_subdomain='nostr', has_redirects=True).put()
 
     def test_translate_user_id(self):
-        Web(id='user.com', copies=[
+        Web(id='user.com', enabled_protocols=['atproto', 'farcaster', 'nostr'], copies=[
             Target(uri='did:plc:123', protocol='atproto'),
             Target(uri='farcaster://123', protocol='farcaster'),
             Target(uri='nostr:123', protocol='nostr'),
         ]).put()
-        ActivityPub(id='https://inst/user', copies=[
+        ActivityPub(id='https://inst/user', enabled_protocols=['atproto', 'farcaster', 'nostr'], copies=[
             Target(uri='did:plc:456', protocol='atproto'),
             Target(uri='farcaster://456', protocol='farcaster'),
             Target(uri='nostr:456', protocol='nostr'),
         ]).put()
-        fake_user = Fake(id='fake:user', copies=[
+        fake_user = Fake(id='fake:user', enabled_protocols=['atproto', 'farcaster', 'nostr'], copies=[
             Target(uri='did:plc:789', protocol='atproto'),
             Target(uri='farcaster://789', protocol='farcaster'),
             Target(uri='nostr:789', protocol='nostr'),
@@ -230,6 +230,13 @@ class IdsTest(TestCase):
                     id='www.user.com', from_=Web, to=proto))
                 self.assertEqual(expected, translate_user_id(
                     id='https://www.user.com/', from_=Web, to=proto))
+
+    def test_translate_user_id_original_not_enabled(self):
+        self.make_user('https://inst/user', cls=ActivityPub,
+                       copies=[Target(uri='did:plc:123', protocol='atproto')])
+
+        self.assertEqual('https://bsky.brid.gy/ap/did:plc:123', translate_user_id(
+            id='did:plc:123', from_=ATProto, to=ActivityPub))
 
     def test_translate_user_id_web_ap_subdomain_fed(self):
         self.make_user('on-fed.com', cls=Web, ap_subdomain='fed')
