@@ -397,7 +397,8 @@ class AddRemoveMixin:
         """
         assert proto.HAS_COPIES
 
-        for copy in self.copies:
+        # loop over a duplicate of self.copies since we modify it inside the loop
+        for copy in list(self.copies):
             if copy.protocol in (proto.ABBREV, proto.LABEL):
                 self.remove('copies', copy)
 

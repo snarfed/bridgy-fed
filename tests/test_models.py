@@ -1403,6 +1403,15 @@ class UserTest(TestCase):
         self.assertIsNone(models.get_original_user_key('other:x'))
         self.assertIsNone(models.get_original_user_key('other:z'))
 
+    def test_remove_copies_on_adjacent(self):
+        user = Fake(id='fake:x', copies=[
+            Target(protocol='other', uri='other:x'),
+            Target(protocol='other', uri='other:y'),
+            Target(protocol='efake', uri='efake:z'),
+        ])
+        user.remove_copies_on(OtherFake)
+        self.assertEqual([Target(protocol='efake', uri='efake:z')], user.copies)
+
     def test_remove_copies_on_empty(self):
         user = Fake(id='fake:x', copies=[Target(protocol='fake', uri='fake:y')])
         user.remove_copies_on(OtherFake)
