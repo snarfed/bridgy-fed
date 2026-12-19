@@ -973,6 +973,19 @@ class NostrTest(TestCase):
             'relays': {PUBKEY: [Nostr.DEFAULT_TARGET]},
         }, resp.json)
 
+    def test_nip_05_protocols_not_cached_together(self):
+        self.make_user('fake:alice', cls=Fake, enabled_protocols=['nostr'],
+                       copies=[Target(uri=PUBKEY_URI, protocol='nostr')])
+
+        for base_url, expected in (
+                ('https://fa.brid.gy', 200),
+                ('https://other.brid.gy', 404),
+        ):
+            with self.subTest(base_url=base_url):
+                resp = self.get('/.well-known/nostr.json?name=fake-handle-alice',
+                                base_url=base_url)
+                self.assertEqual(expected, resp.status_code)
+
     def test_nip_05_user_nostr_not_enabled(self):
         user = self.make_user('fake:disabled', cls=Fake,
                              copies=[Target(uri=PUBKEY_URI, protocol='nostr')])

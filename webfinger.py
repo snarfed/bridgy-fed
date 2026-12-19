@@ -27,9 +27,8 @@ from domains import (
     subdomain_wrap,
     SUPERDOMAIN,
 )
-from flask_app import app
+from flask_app import app, cache
 import ids
-import memcache
 import models
 from protocol import Protocol
 import web
@@ -46,8 +45,8 @@ class Webfinger(flask_util.XrdOrJrd):
     Supports both JRD and XRD; defaults to JRD.
     https://tools.ietf.org/html/rfc7033#section-4
     """
-    @memcache.memoize(expire=timedelta(hours=1),
-                      key=lambda self: (request.url, request.headers.get('Accept')))
+    @flask_util.cached(cache, timedelta(hours=1), headers=('Accept',),
+                       status_codes=range(200, 400))
     @flask_util.headers(CACHE_CONTROL_VARY_ACCEPT)
     def dispatch_request(self):
         return super().dispatch_request()

@@ -209,7 +209,7 @@ class WebfingerTest(TestCase):
                 got = self.client.get(url, headers={'Accept': 'application/json'})
                 self.assertEqual(200, got.status_code, got.get_data(as_text=True))
                 self.assertEqual('application/jrd+json', got.headers['Content-Type'])
-                self.assertEqual('Accept', got.headers['Vary'])
+                self.assertEqual('Accept, Cookie', got.headers['Vary'])
                 self.assert_equals(WEBFINGER, got.json)
 
     def test_webfinger_xrd(self):
@@ -220,7 +220,7 @@ class WebfingerTest(TestCase):
         self.assertEqual(200, got.status_code, got.get_data(as_text=True))
         self.assertEqual('application/xrd+xml; charset=utf-8',
                          got.headers['Content-Type'])
-        self.assertEqual('Accept', got.headers['Vary'])
+        self.assertEqual('Accept, Cookie', got.headers['Vary'])
         self.assert_multiline_equals(WEBFINGER_XRD, got.get_data(as_text=True),
                                      ignore_blanks=True)
 

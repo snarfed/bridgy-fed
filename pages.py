@@ -61,7 +61,6 @@ from farcaster import Farcaster
 from flask_app import app, cache
 from flask import redirect
 import ids
-import memcache
 import models
 from models import (
     fetch_objects,
@@ -925,8 +924,7 @@ def followers_or_following(protocol, id, collection):
 
 @app.get(f'/<any({",".join(PROTOCOLS)}):protocol>/<id>/feed')
 @canonicalize_request_domain(PRIMARY_DOMAIN)
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda **kwargs: (kwargs, request.args.to_dict()))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(CACHE_CONTROL)
 @no_paging
 def feed(protocol, id):

@@ -111,6 +111,21 @@ class ConvertTest(testutil.TestCase):
         }, json_loads(resp.get_data()))
         self.assertEqual('<other:post>; rel="self"', resp.headers['Link'])
 
+    def test_fake_to_other_query_param_order_not_cached_together(self):
+        self.make_user('fake:alice', cls=Fake, enabled_protocols=['other'])
+        for query in 'x=1&y=2', 'y=2&x=1':
+            id = f'fake:post?{query}'
+            self.store_object(id=id, source_protocol='fake', our_as1={
+                'objectType': 'note',
+                'id': id,
+                'author': 'fake:alice',
+                'content': query,
+            }, copies=[Target(protocol='other', uri=f'other:{query}')])
+            resp = self.client.get(f'/convert/other/{id}',
+                                   base_url='https://fa.brid.gy/')
+            self.assertEqual(200, resp.status_code)
+            self.assertEqual(query, json_loads(resp.get_data())['content'])
+
     def test_fake_to_other_no_object_owner(self):
         self.store_object(id='fake:post', our_as1={'foo': 'bar'},
                           copies=[Target(protocol='other', uri='other:post')])

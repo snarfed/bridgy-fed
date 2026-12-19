@@ -19,9 +19,8 @@ from domains import (
     subdomain_wrap,
     SUPERDOMAIN,
 )
-from flask_app import app
+from flask_app import app, cache
 import ids
-import memcache
 from models import filter_for_proto, PROTOCOLS
 from protocol import Protocol
 from ui import UIProtocol
@@ -31,8 +30,10 @@ logger = logging.getLogger(__name__)
 
 
 @app.get(f'/convert/<any({",".join(PROTOCOLS)}):to>/<path:_>')
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda *args, **kwargs: (args, kwargs, request.url))
+# the object id's query params, if any, end up in the request's query string. cached
+# sorts those, so add the raw URL to distinguish ids that only differ in param order
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400),
+                   extra_key=lambda *args, **kwargs: request.url)
 @flask_util.headers(CACHE_CONTROL)
 def convert(to, _, from_=None):
     """Converts data from one protocol to another and serves it.

@@ -53,7 +53,7 @@ from common import error
 import domains
 import filters
 from domains import DOMAINS
-from flask_app import app
+from flask_app import app, cache
 import ids
 import memcache
 from models import Follower, Object, PROTOCOLS, Target, User
@@ -689,7 +689,7 @@ class Nostr(User, Protocol):
 
 
 @app.get('/.well-known/nostr.json')
-@memcache.memoize(expire=timedelta(hours=1), key=lambda: request.args.to_dict())
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(common.CACHE_CONTROL)
 def nip_05():
     """NIP-05 endpoint that serves handles for users bridged into Nostr.

@@ -31,8 +31,7 @@ from common import (
     CONTENT_TYPE_HTML,
     SUPERDOMAIN,
 )
-from flask_app import app
-import memcache
+from flask_app import app, cache
 from protocol import Protocol
 from web import Web
 
@@ -45,8 +44,10 @@ DOMAIN_ALLOWLIST = frozenset((
 
 
 @app.get(r'/r/<path:to>')
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda **kwargs: (kwargs, request.args, as2_request_type()))
+# the target URL's query params, if any, end up in the request's query string. cached
+# sorts those, so add the raw string to distinguish URLs that only differ in param order
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400),
+                   extra_key=lambda **kwargs: (request.query_string, as2_request_type()))
 @flask_util.headers(CACHE_CONTROL_VARY_ACCEPT)
 def redir(to):
     """Either redirect to a given URL or convert it to another format.

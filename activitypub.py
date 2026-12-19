@@ -1986,8 +1986,8 @@ def load_user(handle_or_id, allow_opt_out=False):
 # special case Web users on fed.brid.gy subdomain without /ap/ prefix, for
 # backward compatibility
 @app.get(f'/<regex("{DOMAIN_RE.pattern}"):handle_or_id>')
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda **kwargs: (kwargs, as2_request_type()))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400),
+                   extra_key=lambda **kwargs: as2_request_type())
 @flask_util.headers(CACHE_CONTROL_VARY_ACCEPT)
 def actor(handle_or_id):
     """Serves a user's AS2 actor from the datastore."""
@@ -2516,8 +2516,7 @@ def follower_collection(id, collection):
 # special case Web users on fed.brid.gy subdomain without /ap/web/ prefix, for
 # backward compatibility
 @app.route(f'/<regex("{DOMAIN_RE.pattern}"):id>/outbox', methods=['GET', 'HEAD'])
-@memcache.memoize(expire=timedelta(hours=1),
-                  key=lambda **kwargs: (request.method, request.url))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(CACHE_CONTROL)
 def outbox(id):
     """Serves the first page of a user's AP outbox: their most recent bridged posts, replies, and reposts.
@@ -2574,7 +2573,7 @@ def outbox(id):
 
 
 @app.get('/ap/replies/<id_b64>')
-@memcache.memoize(expire=timedelta(minutes=5), key=lambda **kwargs: request.url)
+@flask_util.cached(cache, timedelta(minutes=5), status_codes=range(200, 400))
 @flask_util.headers({'Cache-Control': 'public, max-age=300'})  # 5m
 def replies(id_b64):
     """Serves the first page of a post's replies collection.
@@ -2684,7 +2683,7 @@ def nodeinfo_jrd():
 
 @app.get('/nodeinfo.json')
 @flask_util.canonicalize_request_domain(PRIMARY_DOMAIN)
-@memcache.memoize(expire=timedelta(hours=1))
+@flask_util.cached(cache, timedelta(hours=1), status_codes=range(200, 400))
 @flask_util.headers(CACHE_CONTROL)
 def nodeinfo():
     """

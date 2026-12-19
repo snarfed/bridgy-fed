@@ -117,6 +117,9 @@ GROUPED_NOTIF_SAMPLE_ACCOUNTS = 8
 MEMOIZE_EXPIRATION = timedelta(seconds=15)
 
 
+# TODO: consider migrating these to flask_util.cached? it returns HTTP error
+# responses instead of raising them though, which would bypass the json_error
+# app.errorhandler below.
 def cache_global(fn):
     return memcache.memoize(
         key=lambda **_: request.full_path,
