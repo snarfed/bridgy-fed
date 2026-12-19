@@ -1,7 +1,7 @@
 """Datastore model classes."""
 import copy
 from datetime import timedelta, timezone
-from functools import cached_property, lru_cache
+from functools import cached_property
 import itertools
 import json
 import logging
@@ -119,7 +119,8 @@ EXPIRE_LATE_OBJECT_TYPES = as1.POST_TYPES | set([
 OBJECT_EARLY_EXPIRE_AGE = timedelta(days=2 * 30)
 OBJECT_LATE_EXPIRE_AGE = timedelta(days=6 * 30)
 
-GET_ORIGINALS_CACHE_EXPIRATION = timedelta(days=1)
+GET_ORIGINAL_MEMCACHE_EXP = timedelta(days=1)
+GET_ORIGINAL_CACHE_EXP = timedelta(seconds=5)
 FOLLOWERS_CACHE_EXPIRATION = timedelta(hours=2)
 
 # See https://www.cloudimage.io/
@@ -296,8 +297,9 @@ def reset_protocol_properties():
                                  if proto and proto.HAS_COPIES)
 
 
-@lru_cache(maxsize=100000)
-@memcache.memoize(expire=GET_ORIGINALS_CACHE_EXPIRATION)
+@cachetools.cached(
+    cachetools.TTLCache(100000, GET_ORIGINAL_CACHE_EXP.total_seconds()), lock=Lock())
+@memcache.memoize(expire=GET_ORIGINAL_MEMCACHE_EXP)
 def get_original_object_key(copy_id):
     """Finds the :class:`Object` with a given copy id, if any.
 
@@ -315,8 +317,10 @@ def get_original_object_key(copy_id):
     return Object.query(Object.copies.uri == copy_id).get(keys_only=True)
 
 
-@lru_cache(maxsize=100000)
-@memcache.memoize(expire=GET_ORIGINALS_CACHE_EXPIRATION)
+@cachetools.cached(
+    cachetools.TTLCache(100000, GET_ORIGINAL_CACHE_EXP.total_seconds()),
+    lock=Lock())
+@memcache.memoize(expire=GET_ORIGINAL_MEMCACHE_EXP)
 def get_original_user_key(copy_id):
     """Finds the user with a given copy id, if any.
 
@@ -367,8 +371,11 @@ class AddRemoveMixin:
 
         if prop == 'copies' and added:
             if fn := getattr(self, 'GET_ORIGINAL_FN'):
-                memcache.pickle_memcache.set(memcache.memoize_key(fn, val.uri),
-                                             self.key)
+                memcache.pickle_memcache.set(
+                    memcache.memoize_key(fn, val.uri), self.key,
+                    expire=int(GET_ORIGINAL_CACHE_EXP.total_seconds()))
+                with fn.cache_lock:
+                    fn.cache.pop(fn.cache_key(val.uri), None)
 
         return added
 
@@ -405,7 +412,9 @@ class AddRemoveMixin:
     @classmethod
     def clear_get_original_cache(cls, uri):
         if fn := getattr(cls, 'GET_ORIGINAL_FN'):
-            memcache.pickle_memcache.delete(memcache.memoize_key(fn, uri))
+            memcache.evict_memoize(fn, uri)
+            with fn.cache_lock:
+                fn.cache.pop(fn.cache_key(uri), None)
 
 
 # WARNING: AddRemoveMixin *must* be before StringIdModel here so that its __init__

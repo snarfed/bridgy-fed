@@ -1,6 +1,7 @@
 """Unit tests for models.py."""
 from datetime import timedelta
 import itertools
+import time
 from unittest.mock import patch
 
 from arroba.datastore_storage import AtpRemoteBlob, AtpRepo
@@ -1344,6 +1345,18 @@ class UserTest(TestCase):
 
         self.assertEqual(user.key, memcache.pickle_memcache.get(cache_key))
 
+        expire, _, _ = memcache.pickle_memcache._contents[cache_key]
+        self.assertAlmostEqual(
+            time.time() + models.GET_ORIGINAL_CACHE_EXP.total_seconds(),
+            expire, delta=60)
+
+    def test_add_to_copies_evicts_from_get_original_user_local_cache(self):
+        self.assertIsNone(models.get_original_user_key('other:x'))
+
+        user = Fake(id='fake:x')
+        user.add('copies', Target(protocol='other', uri='other:x'))
+        self.assertEqual(user.key, models.get_original_user_key('other:x'))
+
     def test_add_to_copies_doesnt_update_if_already_there(self):
         copy = Target(protocol='other', uri='other:x')
         user = Fake(id='fake:x', copies=[copy])
@@ -1372,7 +1385,6 @@ class UserTest(TestCase):
         user.put()
 
         # check that it's no longer memoized
-        models.get_original_user_key.cache_clear()  # lru_cache
         self.assertIsNone(models.get_original_user_key('other:x'))
 
     def test_remove_nonexistent_value_noop(self):
@@ -1399,7 +1411,6 @@ class UserTest(TestCase):
         self.assertEqual([Target(protocol='efake', uri='efake:y')], user.copies)
         user.put()
 
-        models.get_original_user_key.cache_clear()  # lru_cache
         self.assertIsNone(models.get_original_user_key('other:x'))
         self.assertIsNone(models.get_original_user_key('other:z'))
 
@@ -3618,6 +3629,18 @@ cast_add_body { text: "hi" }
 
         self.assertEqual(obj.key, memcache.pickle_memcache.get(cache_key))
 
+        expire, _, _ = memcache.pickle_memcache._contents[cache_key]
+        self.assertAlmostEqual(
+            time.time() + models.GET_ORIGINAL_CACHE_EXP.total_seconds(),
+            expire, delta=60)
+
+    def test_add_to_copies_evicts_from_get_original_object_local_cache(self):
+        self.assertIsNone(models.get_original_object_key('other:x'))
+
+        obj = Object(id='x')
+        obj.add('copies', Target(protocol='other', uri='other:x'))
+        self.assertEqual(obj.key, models.get_original_object_key('other:x'))
+
     def test_add_to_copies_doesnt_update_if_already_there(self):
         copy = Target(protocol='other', uri='other:x')
         user = Object(id='x', copies=[copy])
@@ -3646,7 +3669,6 @@ cast_add_body { text: "hi" }
         obj.put()
 
         # check that it's no longer memoized
-        models.get_original_object_key.cache_clear()  # lru_cache
         self.assertIsNone(models.get_original_object_key('other:x'))
 
     def test_remove_nonexistent_value_noop(self):

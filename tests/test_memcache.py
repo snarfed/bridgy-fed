@@ -324,7 +324,6 @@ class MemcacheTest(TestCase):
         self.assertEqual(user.key, get_original_user_key('other:b'))
 
         memcache.evict(user.key)
-        get_original_user_key.cache_clear()
         user.key.delete()
 
         self.assertIsNone(get_original_user_key('other:a'))
