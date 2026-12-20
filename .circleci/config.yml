@@ -57,13 +57,15 @@ jobs:
     docker:
       # keep this Python version in sync with the runtimes in *.yaml!
       - image: cimg/python:3.14
-      - image: guibeira/datastore-emulator:0.1.15
+        # note that these containers *do not* get our env vars or other secrets
+        # https://circleci.com/docs/guides/security/set-environment-variable/#set-an-environment-variable-in-a-container
+      - image: guibeira/datastore-emulator:latest
         command: ["--host-port", "0.0.0.0:8089", "--no-store-on-disk"]
-      - image: guibeira/datastore-emulator:0.1.15
+      - image: guibeira/datastore-emulator:latest
         command: ["--host-port", "0.0.0.0:8090", "--no-store-on-disk"]
-      - image: guibeira/datastore-emulator:0.1.15
+      - image: guibeira/datastore-emulator:latest
         command: ["--host-port", "0.0.0.0:8091", "--no-store-on-disk"]
-      - image: guibeira/datastore-emulator:0.1.15
+      - image: guibeira/datastore-emulator:latest
         command: ["--host-port", "0.0.0.0:8092", "--no-store-on-disk"]
 
     steps:
