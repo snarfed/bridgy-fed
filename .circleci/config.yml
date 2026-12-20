@@ -34,7 +34,19 @@ commands:
       - run:
           name: Authenticate gcloud
           command: |
-            echo $GCLOUD_SERVICE_KEY | gcloud auth activate-service-account --key-file=-
+            # OpenID Connect with GCP Workload Identity federation
+            # lets CircleCI maintain the GCP auth/connection and pass a short-lived
+            # token to builds in the $CIRCLE_OIDC_TOKEN_V3 env var
+            #
+            # https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/#setting-up-gcp
+            # https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines
+            echo "$CIRCLE_OIDC_TOKEN_V3" > /tmp/oidc_token
+            gcloud iam workload-identity-pools create-cred-config \
+              projects/664405099227/locations/global/workloadIdentityPools/circleci/providers/circleci \
+              --service-account=circleci-continuous-deploy@bridgy-federated.iam.gserviceaccount.com \
+              --credential-source-file=/tmp/oidc_token \
+              --output-file=/tmp/gcp_creds.json
+            gcloud -q auth login --cred-file=/tmp/gcp_creds.json
             gcloud config set project bridgy-federated
 
 
@@ -126,6 +138,7 @@ jobs:
 
 
   deploy-frontend:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -151,6 +164,7 @@ jobs:
 
 
   deploy-router:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -182,6 +196,7 @@ jobs:
             gcloud -q app deploy --no-promote queue.yaml router.provisioned.yaml
 
   deploy-hub:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -201,6 +216,7 @@ jobs:
 
 
   migrate-frontend:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -213,6 +229,7 @@ jobs:
 
 
   migrate-router:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -231,6 +248,7 @@ jobs:
 
 
   stop-old-router-version:
+    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
