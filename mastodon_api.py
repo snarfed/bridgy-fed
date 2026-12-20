@@ -747,8 +747,9 @@ def load_media(user, id):
     Uploaded media often has no metadata of its own, eg ATProto blobs, and may not be
     served until a post references it, eg ATProto PDSes, so we store the metadata
     ourselves when the media is uploaded. ``our_as1`` is an AS1 image or video object
-    with a private audience in ``to``, and ``mimeType`` and ``size`` on the object
-    itself for images, in ``stream`` for videos.
+    with a private audience in ``to``, and the rest of the fields returned by
+    :meth:`granary.source.Source.upload_file`, eg ``mimeType`` and ``size``, on the
+    object itself for images, in ``stream`` for videos.
 
     Args:
       user (models.User)
@@ -1670,18 +1671,13 @@ def statuses_reblogged_by(user, id):
 @app.post('/api/v2/media', provide_automatic_options=False)
 @auth(granary_source=True)
 def media_create(user, source):
-    """Uploads media to the user's native account, eg a blob to their PDS.
+    """Uploads media to the user's native account.
+
+    Eg a blob to an ATProto user's PDS, or a file to a web user's Micropub media
+    endpoint.
 
     https://docs.joinmastodon.org/methods/media/#v2
-
-    TODO:
-    * generalize to other protocols, eg Micropub media endpoints for web, via
-      granary's :meth:`granary.source.Source.upload_media` instead of calling
-      ``uploadBlob`` directly
     """
-    if not isinstance(user, ATProto):
-        error(f'{user.LABEL} accounts not supported yet', status=501)
-
     if not (file := request.files.get('file')):
         error('Missing required parameter: file', status=422)
     elif file.mimetype not in SUPPORTED_MEDIA_TYPES:
@@ -1689,42 +1685,29 @@ def media_create(user, source):
 
     limit = (bluesky.MAX_MEDIA_SIZE_BYTES if file.mimetype.startswith('image/')
              else datastore_storage.BLOB_MAX_BYTES)
-    # we can't stream the upload through to the PDS because lexrpc and
+    # we can't stream the upload through to eg the PDS because lexrpc and
     # requests_oauth2client both retry requests, eg for token refreshes and DPoP
     # nonces, and they resend the body, so it has to be replayable
     data = file.read(limit + 1)
     if len(data) > limit:
         error(f'File is over the {limit} byte limit', status=422)
 
+    alt = request.form.get('description')
     try:
-        resp = source.client.com.atproto.repo.uploadBlob(
-            input=data, headers={'Content-Type': file.mimetype})
-    except RequestException as e:
+        obj_as1 = source.upload_file(data, file.mimetype, alt=alt)
+    except NotImplementedError as e:
+        error(f"Your {user.LABEL} account doesn't support media uploads: {e}",
+              status=501)
+    except (RequestException, ValueError) as e:
         util.interpret_http_exception(e)
         error(f"Couldn't upload media: {e}", status=502)
 
-    blob = resp['blob']
-    cid = bluesky.blob_cid(blob)
-    did_doc = ATProto.load(user.key.id(), raw=True)
-    obj_as1 = {
-        'url': bluesky.blob_to_url(blob=blob, repo_did=user.key.id(),
-                                   pds=ATProto.pds_for(did_doc)),
-        'mimeType': blob['mimeType'],
-        'size': blob['size'],
-    }
-    if track := arroba.util.media_metadata(data):
-        obj_as1.update(util.trim_nulls({
-            'width': track.width,
-            'height': track.height,
-            # pymediainfo returns duration in ms; Mastodon's MediaAttachment is s
-            'duration': track.duration / 1000 if track.duration else None,
-        }))
-
-    id = media_object_id(user, cid)
+    native_id = obj_as1.pop('id')
+    id = media_object_id(user, native_id)
     media_as1 = {
         'id': id,
         'author': user.key.id(),
-        'displayName': request.form.get('description'),
+        'displayName': alt,
         # hide from eg profile pages in the web UI
         'to': [{'objectType': 'group', 'alias': '@private'}],
     }
@@ -1734,7 +1717,7 @@ def media_create(user, source):
         media_as1.update({'objectType': 'video', 'stream': obj_as1})
 
     Object(id=id, source_protocol='ui', users=[user.key], our_as1=media_as1).put()
-    return to_media_attachment(media_as1, cid)
+    return to_media_attachment(media_as1, encode_id(native_id))
 
 
 @app.get('/api/v1/media/<id>', provide_automatic_options=False)

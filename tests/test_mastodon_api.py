@@ -3270,6 +3270,53 @@ class MastodonApiTest(TestCase):
             user=user, data={})
         self.assertEqual(400, resp.status_code)
 
+    @patch.object(util, 'requests_get', return_value=requests_response(
+        '', url='https://alice.com/',
+        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
+    ))
+    # Micropub update
+    @patch.object(util.session, 'post', return_value=requests_response(
+        '', status=204))
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    def test_statuses_update_web_user(self, mock_create_task, mock_post, _):
+        common.RUN_TASKS_INLINE = False
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+        post = {
+            'objectType': 'note',
+            'id': 'https://alice.com/post',
+            'author': 'alice.com',
+            'content': 'hello',
+            'image': [{'objectType': 'image', 'url': 'https://alice.com/pic.png'}],
+            'published': '2022-01-02T03:04:05+00:00',
+        }
+        self.store_object(id='https://alice.com/post', source_protocol='web',
+                          users=[user.key], our_as1=post)
+
+        resp = self.put(f'/api/v1/statuses/{encode_id("https://alice.com/post")}',
+                        user=user, json={'status': 'updated'})
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual('updated', resp.json['content'])
+
+        self.assertEqual('https://alice.com/mp', mock_post.call_args.args[0])
+        self.assertEqual({
+            'action': 'update',
+            'url': 'https://alice.com/post',
+            'replace': {
+                'content': ['updated'],
+                'photo': ['https://alice.com/pic.png'],
+                'published': ['2022-01-02T03:04:05+00:00'],
+                'updated': ['2022-01-02T03:04:05+00:00'],
+            },
+            'delete': ['video', 'audio'],
+        }, mock_post.call_args.kwargs['json'])
+
+        self.assert_task(mock_create_task, 'receive', source_protocol='web',
+                         authed_as='alice.com', id='https://alice.com/post',
+                         users=[user.key.urlsafe().decode()], changed=True,
+                         our_as1={**post, 'content': 'updated'})
+
     def test_statuses_update_non_atproto_user(self):
         self.store_object(id='fake:post', users=[self.user.key], source_protocol='fake',
                           our_as1={'objectType': 'note', 'content': 'hello'})
@@ -4883,11 +4930,62 @@ class MastodonApiTest(TestCase):
         })
         self.assertEqual(502, resp.status_code, resp.json)
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
-    def test_media_create_web_user(self, mock_get):
+    @patch.object(util.session, 'post', return_value=requests_response(
+        '', status=201, headers={'Location': 'https://alice.com/pic.png'}))
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({'media-endpoint': 'https://alice.com/media'}),
+    ])
+    def test_media_create_web_user(self, _, mock_post):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.post('/api/v2/media', user=user, data={
+            'file': (BytesIO(b'foo'), 'foo.png', 'image/png'),
+            'description': 'my alt',
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+        media_id = encode_id('https://alice.com/pic.png')
+        self.assertEqual({
+            'id': media_id,
+            'type': 'image',
+            'url': 'https://alice.com/pic.png',
+            'preview_url': 'https://alice.com/pic.png',
+            'remote_url': None,
+            'meta': {},
+            'description': 'my alt',
+            'blurhash': None,
+        }, resp.json)
+
+        self.assertEqual('https://alice.com/media', mock_post.call_args.args[0])
+        self.assertEqual({'file': ('file.png', b'foo', 'image/png')},
+                         mock_post.call_args.kwargs['files'])
+
+        id = 'ui:media-alice.com-https://alice.com/pic.png'
+        self.assert_object(id, source_protocol='ui', users=[user.key], our_as1={
+                               'objectType': 'image',
+                               'id': id,
+                               'author': user.key.id(),
+                               'url': 'https://alice.com/pic.png',
+                               'displayName': 'my alt',
+                               'to': [{'objectType': 'group', 'alias': '@private'}],
+                           })
+
+        got = self.get(f'/api/v1/media/{media_id}', user=user)
+        self.assertEqual(200, got.status_code, got.json)
+        self.assertEqual(resp.json, got.json)
+
+    @patch.object(util.session, 'post')
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({}),
+    ])
+    def test_media_create_web_user_no_media_endpoint(self, _, mock_post):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
@@ -4896,6 +4994,64 @@ class MastodonApiTest(TestCase):
             'file': (BytesIO(b'foo'), 'foo.png', 'image/png'),
         })
         self.assertEqual(501, resp.status_code, resp.json)
+        mock_post.assert_not_called()
+
+    # no Location header
+    @patch.object(util.session, 'post', return_value=requests_response('', status=201))
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({'media-endpoint': 'https://alice.com/media'}),
+    ])
+    def test_media_create_web_user_no_url(self, _, __):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.post('/api/v2/media', user=user, data={
+            'file': (BytesIO(b'foo'), 'foo.png', 'image/png'),
+        })
+        self.assertEqual(502, resp.status_code, resp.json)
+
+    @patch.object(util.session, 'post', side_effect=[
+        requests_response('', status=201,
+                          headers={'Location': 'https://alice.com/pic.png'}),
+        requests_response('', status=201,
+                          headers={'Location': 'https://alice.com/post'}),
+    ])
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({'media-endpoint': 'https://alice.com/media'}),
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+    ])
+    @patch.object(common, 'create_task')
+    def test_media_create_then_post_web_user(self, _, __, mock_post):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.post('/api/v2/media', user=user, data={
+            'file': (BytesIO(b'foo'), 'foo.png', 'image/png'),
+            'description': 'my alt',
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+
+        resp = self.post('/api/v1/statuses', user=user, json={
+            'status': 'hello',
+            'media_ids': [resp.json['id']],
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+
+        self.assertEqual('https://alice.com/mp', mock_post.call_args.args[0])
+        props = mock_post.call_args.kwargs['json']['properties']
+        self.assertEqual(['hello'], props['content'])
+        self.assertEqual([{'value': 'https://alice.com/pic.png', 'alt': 'my alt'}],
+                         props['photo'])
 
     def test_media_get_not_found(self):
         user = self.make_atproto_user()

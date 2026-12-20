@@ -25,33 +25,37 @@ import oauth_server
 def upload_blob(input):
     """Handler for ``com.atproto.repo.uploadBlob``.
 
-    Uploads the blob to the user's native account, then stores an
-    :class:`AtpRemoteBlob` for it. Mastodon deletes media that isn't attached to
-    a status within a day or so, so :func:`create_record` attaches it to a
-    self-DM.
+    Uploads the blob to the user's native account, eg Mastodon or a web user's
+    Micropub media endpoint, then stores an :class:`AtpRemoteBlob` for it. Mastodon
+    deletes media that isn't attached to a status within a day or so, so
+    :func:`create_record` attaches it to a self-DM.
     """
     mime_type = request.mimetype or 'application/octet-stream'
     did = arroba.server.authorize(None, [permissions.Blob((mime_type,))])
     user = current_token.user_key.get()
     source = oauth_server.granary_source_for(user.key)
 
-    # TODO: generalize
-    if not isinstance(source, (mastodon.Mastodon, pixelfed.Pixelfed)):
+    if not source:
         raise NotImplementedError(f'{user.LABEL} accounts not supported yet')
 
     try:
-        # TODO: switch to /api/v2/media, which returns 202 and no url if it's
-        # still processing the upload
-        media = source._post(mastodon.API_MEDIA,
-                             files={'file': ('file', input, mime_type)})
+        media = source.upload_file(input, mime_type)
     except RequestException as e:
         code, body = util.interpret_http_exception(e)
         if code and code.startswith('4'):
             raise XrpcError(f"Couldn't upload media: {body}", name='InvalidRequest')
         raise XrpcError(f"Couldn't upload media: {body or e}",
                         name='UpstreamFailure', status=502)
+    except ValueError as e:
+        raise XrpcError(f"Couldn't upload media: {e}", name='UpstreamFailure',
+                        status=502)
 
-    # re-fetch the media instead of using input because Mastodon and Pixelfed
+    # TODO: poll until it's ready
+    if not media.get('url'):
+        raise XrpcError('Uploaded media is still processing', name='UpstreamFailure',
+                        status=502)
+
+    # re-fetch the media instead of using input because eg Mastodon and Pixelfed
     # re-encode uploaded media, eg to strip metadata, and getBlob redirects to
     # their copy. its bytes have to match the blob's CID, otherwise the Bluesky
     # AppView's image proxy won't serve it.

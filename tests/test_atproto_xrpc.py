@@ -212,11 +212,59 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual(502, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('UpstreamFailure', resp.json['error'])
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'}))
-    @patch.object(util.session, 'post')
+    # Mastodon returns null url if it's still processing the media
+    @patch.object(util.session, 'post', return_value=requests_response({
+        **MEDIA_ATTACHMENT,
+        'url': None,
+    }))
+    def test_upload_blob_no_url(self, _):
+        resp = self.upload_blob()
+        self.assertEqual(502, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('UpstreamFailure', resp.json['error'])
+        self.assertEqual(0, AtpRemoteBlob.query().count())
+
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({'media-endpoint': 'https://alice.com/media'}),
+        MEDIA_RESPONSE,
+    ])
+    @patch.object(util.session, 'post', return_value=requests_response(
+        '', status=201, headers={'Location': 'https://alice.com/pic.png'}))
     def test_upload_blob_web_user(self, mock_post, _):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              copies=[Target(protocol='atproto', uri=DID)])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.upload_blob(user=user)
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual({
+            'blob': {
+                '$type': 'blob',
+                'ref': {'$link': CID},
+                'mimeType': 'image/png',
+                'size': 9,
+            },
+        }, resp.json)
+
+        self.assertEqual('https://alice.com/media', mock_post.call_args.args[0])
+        self.assertEqual({'file': ('file.png', b'foo', 'image/png')},
+                         mock_post.call_args.kwargs['files'])
+
+        blob = AtpRemoteBlob.get_by_id('https://alice.com/pic.png')
+        self.assertEqual(CID, blob.cid)
+        self.assertEqual([AtpRepo(id=DID).key], blob.repos)
+
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({}),
+    ])
+    @patch.object(util.session, 'post')
+    def test_upload_blob_web_user_no_media_endpoint(self, mock_post, _):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
                               copies=[Target(protocol='atproto', uri=DID)])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
@@ -225,6 +273,24 @@ class ATProtoXrpcTest(TestCase):
         resp = self.upload_blob(user=user)
         self.assertEqual(501, resp.status_code, resp.get_data(as_text=True))
         mock_post.assert_not_called()
+
+    # no Location header
+    @patch.object(util, 'requests_get', side_effect=[
+        requests_response('', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/mp>; rel="micropub"',
+        }),
+        requests_response({'media-endpoint': 'https://alice.com/media'}),
+    ])
+    @patch.object(util.session, 'post', return_value=requests_response('', status=201))
+    def test_upload_blob_web_user_no_url(self, *_):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              copies=[Target(protocol='atproto', uri=DID)])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.upload_blob(user=user)
+        self.assertEqual(502, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('UpstreamFailure', resp.json['error'])
 
     @patch.object(util.session, 'post')
     def test_upload_blob_no_auth_entity(self, mock_post):
