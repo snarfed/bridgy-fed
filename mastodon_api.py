@@ -27,7 +27,7 @@ import activitypub
 from activitypub import ActivityPub
 from arroba import datastore_storage
 import arroba.util
-from atproto import ATProto
+from atproto import ATProto, LEXICONS
 import common
 from domains import DOMAINS, PRIMARY_DOMAIN
 from flask_app import app
@@ -68,6 +68,10 @@ AS1_TO_NOTIFICATION_TYPE = {
 
 # also see granary.as1.POST_TYPES
 STATUS_AS1_TYPES = frozenset(('article', 'comment', 'note', 'share'))
+
+# ATProto PDSes enforce this. we use it for all users since /api/v2/instance is
+# unauthenticated
+MAX_IMAGE_SIZE_BYTES = LEXICONS['app.bsky.embed.images#image']['properties']['image']['maxSize']
 
 # https://docs.joinmastodon.org/entities/Instance/#supported_mime_types
 SUPPORTED_MEDIA_TYPES = (
@@ -1023,7 +1027,7 @@ def instance():
                 'characters_reserved_per_url': 23,
             },
             'media_attachments': {
-                'image_size_limit': bluesky.MAX_MEDIA_SIZE_BYTES,
+                'image_size_limit': MAX_IMAGE_SIZE_BYTES,
                 'supported_mime_types': list(SUPPORTED_MEDIA_TYPES),
                 'video_size_limit': datastore_storage.BLOB_MAX_BYTES,
             },
@@ -1683,7 +1687,7 @@ def media_create(user, source):
     elif file.mimetype not in SUPPORTED_MEDIA_TYPES:
         error(f'Unsupported media type {file.mimetype}', status=422)
 
-    limit = (bluesky.MAX_MEDIA_SIZE_BYTES if file.mimetype.startswith('image/')
+    limit = (MAX_IMAGE_SIZE_BYTES if file.mimetype.startswith('image/')
              else datastore_storage.BLOB_MAX_BYTES)
     # we can't stream the upload through to eg the PDS because lexrpc and
     # requests_oauth2client both retry requests, eg for token refreshes and DPoP

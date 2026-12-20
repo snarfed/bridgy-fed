@@ -18,7 +18,7 @@ from webutil.appengine_config import tasks_client
 from webutil.testutil import requests_response
 from webutil.util import json_dumps
 
-from atproto import ATProto
+from atproto import ATProto, LEXICONS
 import common
 from flask_app import app
 import mastodon_api, mastodon_oauth
@@ -4909,12 +4909,16 @@ class MastodonApiTest(TestCase):
         self.assertEqual(422, resp.status_code, resp.json)
         mock_post.assert_not_called()
 
-    @patch('granary.bluesky.MAX_MEDIA_SIZE_BYTES', 2)
     @patch.object(util.session, 'post')
     def test_media_create_too_big(self, mock_post):
+        instance = self.client.get('/api/v2/instance').json
+        limit = instance['configuration']['media_attachments']['image_size_limit']
+        props = LEXICONS['app.bsky.embed.images#image']['properties']
+        self.assertEqual(props['image']['maxSize'], limit)
+
         user = self.make_atproto_user()
         resp = self.post('/api/v2/media', user=user, data={
-            'file': (BytesIO(b'foo'), 'foo.png', 'image/png'),
+            'file': (BytesIO(b'x' * (limit + 1)), 'foo.png', 'image/png'),
         })
         self.assertEqual(422, resp.status_code, resp.json)
         mock_post.assert_not_called()

@@ -316,7 +316,7 @@ To turn it on temporarily:
 Stats
 ---
 
-I occasionally generate stats and graphs of usage and growth via BigQuery, [like I do with Bridgy](https://bridgy.readthedocs.io/#stats). Here's how.
+Here's how to export the datastore to BigQuery to do analytics, [like with Bridgy](https://bridgy.readthedocs.io/#stats).
 
 1. [Export the full datastore to Google Cloud Storage.](https://cloud.google.com/datastore/docs/export-import-entities) Include all entities except `MagicKey`. Check to see if any new kinds have been added since the last time this command was run.
 
