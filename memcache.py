@@ -16,7 +16,7 @@ from google.cloud.ndb._cache import global_cache_key
 from google.cloud.ndb.global_cache import _InProcessGlobalCache, MemcacheCache
 from google.cloud.ndb.key import Key
 from pymemcache.client.base import PooledClient
-from pymemcache.serde import PickleSerde
+from pymemcache.serde import CompressedSerde
 from pymemcache.test.utils import MockMemcacheClient
 from webutil import appengine_info, util
 
@@ -58,15 +58,17 @@ kwargs = {
     'connect_timeout': 10,   # seconds
 }
 
+# pickle_memcache compresses because some values, eg big AP outboxes, are otherwise over
+# memcached's 1MB limit
 if appengine_info.DEBUG or appengine_info.LOCAL_SERVER:
     logger.info(f'Using in memory mock memcache: {kwargs}')
     memcache = MockMemcacheClient(**kwargs)
-    pickle_memcache = MockMemcacheClient(serde=PickleSerde(), **kwargs)
+    pickle_memcache = MockMemcacheClient(serde=CompressedSerde(), **kwargs)
     global_cache = _InProcessGlobalCache()
 else:
     logger.info(f'Using production Memorystore memcache: {kwargs}')
     memcache = PooledClient(**kwargs)
-    pickle_memcache = PooledClient(serde=PickleSerde(), **kwargs)
+    pickle_memcache = PooledClient(serde=CompressedSerde(), **kwargs)
     global_cache = MemcacheCache(memcache, strict_read=False, strict_write=False)
 
 
