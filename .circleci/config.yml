@@ -138,7 +138,6 @@ jobs:
 
 
   deploy-frontend:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -164,7 +163,6 @@ jobs:
 
 
   deploy-router:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -196,7 +194,6 @@ jobs:
             gcloud -q app deploy --no-promote queue.yaml router.provisioned.yaml
 
   deploy-hub:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -216,7 +213,6 @@ jobs:
 
 
   migrate-frontend:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -229,7 +225,6 @@ jobs:
 
 
   migrate-router:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -248,7 +243,6 @@ jobs:
 
 
   stop-old-router-version:
-    context: gcp-deploy
     docker:
       - image: cimg/gcp:2026.02
 
@@ -304,22 +298,29 @@ workflows:
 
     jobs:
       - test
-      - deploy-frontend
-      - deploy-router
+
+      - deploy-frontend:
+          context: gcp-deploy
+
+      - deploy-router:
+          context: gcp-deploy
 
       - migrate-frontend:
+          context: gcp-deploy
           filters: pipeline.parameters.promote
           requires:
             - test: success
             - deploy-frontend: success
 
       - migrate-router:
+          context: gcp-deploy
           filters: pipeline.parameters.promote
           requires:
             - test: success
             - deploy-router: success
 
       - stop-old-router-version:
+          context: gcp-deploy
           requires:
             - deploy-router: success
             - migrate-router: terminal
@@ -334,5 +335,6 @@ workflows:
       # TODO: parallelize into deploy, migrate, and stop-old-version, like router
       # (can we parameterize stop-old-version across router and hub?)
       - deploy-hub:
+          context: gcp-deploy
           requires:
             - test: success
