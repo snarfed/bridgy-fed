@@ -19,6 +19,7 @@ from authlib.oauth2 import OAuth2Error
 from authlib.oauth2.rfc6749 import (
     AuthorizationCodeGrant,
     AuthorizationCodeMixin,
+    InvalidGrantError,
     OAuth2Request,
 )
 from authlib.oauth2.rfc6749.requests import BasicOAuth2Payload
@@ -293,8 +294,10 @@ class JwtAuthorizationCodeGrant(AuthorizationCodeGrant):
         Here and not in :meth:`query_authorization_code` because marking it used
         there would burn it code before the client's retry could use it.
         """
-        mark_used(self.CODE_TYP, self.request.payload.data['code'],
-                  authorization_code.exp)
+        if not mark_used(self.CODE_TYP, self.request.payload.data['code'],
+                         authorization_code.exp):
+            logger.warning('code was already used by a simultaneous request!')
+            raise InvalidGrantError('Code was already used')
 
     def authenticate_user(self, authorization_code):
         return authorization_code.user_key.get()

@@ -22,6 +22,7 @@ import atproto_oauth
 import common
 from flask_app import app
 from models import Target
+import oauth_server
 from web import Web
 
 DID = 'did:plc:alice'
@@ -1124,7 +1125,44 @@ app.example
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
     @patch.object(util.session, 'post',
                   return_value=requests_response('me=https://alice.com'))
+    @patch.object(oauth_server, 'used', return_value=False)
+    def test_authorization_code_simultaneous_requests(self, *_):
+        """Both requests check the code before either one marks it used."""
+        resp = self.login(self.par().json['request_uri'])
+        code = parse_qs(urlparse(resp.headers['Location']).query)['code'][0]
+
+        resp = self.token(code=code)
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+
+        resp = self.token(code=code)
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_grant', resp.json['error'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    @patch.object(util.session, 'post',
+                  return_value=requests_response('me=https://alice.com'))
     def test_refresh_token_single_use(self, *_):
+        resp = self.login(self.par().json['request_uri'])
+        code = parse_qs(urlparse(resp.headers['Location']).query)['code'][0]
+        refresh_token = self.token(code=code).json['refresh_token']
+
+        kwargs = {'grant_type': 'refresh_token', 'code': None,
+                  'refresh_token': refresh_token, 'scope': 'atproto'}
+        resp = self.token(**kwargs)
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+
+        resp = self.token(**kwargs)
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_grant', resp.json['error'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    @patch.object(util.session, 'post',
+                  return_value=requests_response('me=https://alice.com'))
+    @patch.object(oauth_server, 'used', return_value=False)
+    def test_refresh_token_simultaneous_requests(self, *_):
+        """Both requests check the token before either one marks it used."""
         resp = self.login(self.par().json['request_uri'])
         code = parse_qs(urlparse(resp.headers['Location']).query)['code'][0]
         refresh_token = self.token(code=code).json['refresh_token']

@@ -26,6 +26,7 @@ from authlib.integrations.flask_oauth2 import ResourceProtector
 from authlib.oauth2 import cimd, rfc7523, rfc9126, rfc9207, rfc9449
 from authlib.oauth2.rfc6749 import (
     InvalidClientError,
+    InvalidGrantError,
     InvalidRequestError,
     InvalidScopeError,
     TokenMixin,
@@ -455,7 +456,9 @@ class RefreshTokenGrant(BaseRefreshTokenGrant):
         there would burn it code before the client's retry could use it. (Same
         in :meth:`JwtAuthorizationCodeGrant.delete_authorization_code`.)
         """
-        oauth_server.mark_used(REFRESH_TYP, credential.jti, credential.exp)
+        if not oauth_server.mark_used(REFRESH_TYP, credential.jti, credential.exp):
+            logger.warning('refresh token was already used by a simultaneous request!')
+            raise InvalidGrantError('Refresh token was already used')
 
 
 class JWTClientAuth(rfc7523.JWTBearerClientAssertion):
