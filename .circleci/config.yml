@@ -57,7 +57,10 @@ jobs:
       - checkout
 
       - restore_cache:
-          key: venv-9-{{ .Branch }}-{{ checksum "requirements.txt" }}-{{ checksum "requirements.pinned.txt" }}
+          keys:
+            - venv-9-{{ .Branch }}-{{ checksum "requirements.txt" }}-{{ checksum "requirements.pinned.txt" }}
+            - venv-9-{{ .Branch }}-
+            - venv-9-
 
       - install-gcloud
 
