@@ -34,6 +34,8 @@ commands:
       - run:
           name: Authenticate gcloud
           command: |
+            gcloud config set project bridgy-federated
+
             # OpenID Connect with GCP Workload Identity federation
             # lets CircleCI maintain the GCP auth/connection and pass a short-lived
             # token to builds in the $CIRCLE_OIDC_TOKEN_V3 env var
@@ -47,7 +49,6 @@ commands:
               --credential-source-file=/tmp/oidc_token \
               --output-file=/tmp/gcp_creds.json
             gcloud -q auth login --cred-file=/tmp/gcp_creds.json
-            gcloud config set project bridgy-federated
 
 
 jobs:
