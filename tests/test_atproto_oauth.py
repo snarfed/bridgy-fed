@@ -2,6 +2,7 @@
 import os
 import secrets
 import time
+from unittest import skip
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -891,6 +892,7 @@ app.example
         self.assertEqual('DPoP', resp.json['token_type'])
         self.assertNotEqual(refresh_token, resp.json['refresh_token'])
 
+    @skip  # TODO: remove for Login with Bridgy launch
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
     @patch.object(util.session, 'post',

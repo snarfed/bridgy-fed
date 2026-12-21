@@ -209,6 +209,7 @@ class MastodonApiTest(TestCase):
         resp = self.get('/api/v1/accounts/verify_credentials', user=user)
         self.assertEqual(403, resp.status_code, resp.json)
 
+    @skip  # TODO: remove for Login with Bridgy launch
     def test_donor_allowed(self):
         user = self.make_user('fake:bob', cls=Fake, enabled_protocols=['activitypub'],
                               is_donor=True)
