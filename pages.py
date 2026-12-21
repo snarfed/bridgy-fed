@@ -254,17 +254,17 @@ def login_to_user_key(login):
         case 'Pixelfed':
             user, server = login.key.id().strip('@').split('@')
             return ActivityPub(id=f'https://{server}/users/{user}').key
-        case 'Threads':
-            username = login.user_display_name()
-            handle = f'@{username}@threads.net'
-            if user := ActivityPub.query(ActivityPub.handle == handle).get():
-                return user.key
-            if not (actor_id := webfinger.fetch_actor_url(handle)):
-                for msg in get_flashed_messages():
-                    if 'HTTP 404' in msg:
-                        flash(Markup('You need to <a href="https://help.instagram.com/169559812696339">turn on fediverse sharing</a> first.'))
-                return None
-            return ActivityPub(id=actor_id).key
+        # case 'Threads':
+        #     username = login.user_display_name()
+        #     handle = f'@{username}@threads.net'
+        #     if user := ActivityPub.query(ActivityPub.handle == handle).get():
+        #         return user.key
+        #     if not (actor_id := webfinger.fetch_actor_url(handle)):
+        #         for msg in get_flashed_messages():
+        #             if 'HTTP 404' in msg:
+        #                 flash(Markup('You need to <a href="https://help.instagram.com/169559812696339">turn on fediverse sharing</a> first.'))
+        #         return None
+        #     return ActivityPub(id=actor_id).key
         case 'IndieAuth':
             return Web(id=util.domain_from_link(login.key.id())).key
         case 'Patreon':

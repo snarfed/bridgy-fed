@@ -202,6 +202,7 @@ class PagesTest(TestCase):
         login = IndieAuth.get_by_id('https://alice.com')
         self.assertEqual(Web(id='alice.com').key, login_to_user_key(login))
 
+    @skip
     @patch.object(util.session, 'get', return_value=requests_response(status=404))
     def test_login_to_user_key_threads_not_found(self, mock_get):
         login = ThreadsAuth(token_json='{}', user_json='{"username": "alice"}')

@@ -2831,11 +2831,11 @@ class PixelfedStart(FlashErrors, oauth_dropins.pixelfed.Start):
 class PixelfedCallback(FlashErrors, oauth_dropins.pixelfed.Callback):
     pass
 
-class ThreadsStart(FlashErrors, oauth_dropins.threads.Start):
-    pass
+# class ThreadsStart(FlashErrors, oauth_dropins.threads.Start):
+#     pass
 
-class ThreadsCallback(FlashErrors, oauth_dropins.threads.Callback):
-    pass
+# class ThreadsCallback(FlashErrors, oauth_dropins.threads.Callback):
+#     pass
 
 
 app.add_url_rule('/oauth/mastodon/start', view_func=MastodonStart.as_view(
@@ -2850,8 +2850,8 @@ app.add_url_rule('/oauth/pixelfed/start', view_func=PixelfedStart.as_view(
 app.add_url_rule('/oauth/pixelfed/finish', view_func=PixelfedCallback.as_view(
                      '/oauth/pixelfed/finish', '/settings'))
 
-app.add_url_rule('/oauth/threads/start', view_func=ThreadsStart.as_view(
-                     '/oauth/threads/start', '/oauth/threads/finish'),
-                 methods=['POST'])
-app.add_url_rule('/oauth/threads/finish', view_func=ThreadsCallback.as_view(
-                     '/oauth/threads/finish', '/settings'))
+# app.add_url_rule('/oauth/threads/start', view_func=ThreadsStart.as_view(
+#                      '/oauth/threads/start', '/oauth/threads/finish'),
+#                  methods=['POST'])
+# app.add_url_rule('/oauth/threads/finish', view_func=ThreadsCallback.as_view(
+#                      '/oauth/threads/finish', '/settings'))
