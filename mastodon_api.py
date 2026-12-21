@@ -477,18 +477,21 @@ def to_statuses(objects):
 def params_to_as1(params):
     """Converts Mastodon API parameters to AS1 fields.
 
-    Handles ``status``, ``spoiler_text``, and ``sensitive``. Like Mastodon, a
-    non-empty ``spoiler_text`` implies ``sensitive``.
+    Handles ``status``, ``language``, ``spoiler_text``, and ``sensitive``. Like
+    Mastodon, a non-empty ``spoiler_text`` implies ``sensitive``.
 
     Args:
       params (dict): request params
 
     Returns:
-      dict: AS1 ``content``, and ``summary`` and ``sensitive`` if set
+      dict: AS1 ``content``, and ``contentMap``, ``summary``, and ``sensitive`` if set
     """
     ret = {
         'content': params.get('status') or '',
     }
+
+    if ret['content'] and (language := params.get('language')):
+        ret['contentMap'] = {language: ret['content']}
 
     if spoiler_text := params.get('spoiler_text'):
         ret['summary'] = spoiler_text
@@ -1497,7 +1500,7 @@ def statuses_create(user, source):
         error(f'Unsupported visibility {visibility}', status=422)
 
     # make AS1 note object
-    # TODO: poll, language
+    # TODO: poll
     note = {
         'objectType': 'note',
         'author': user.key.id(),
@@ -1540,6 +1543,13 @@ def statuses_update(user, source, id):
     fields = params_to_as1(params)
 
     obj = load_object(id)
+
+    # preserve existing language(s)
+    if 'contentMap' not in fields and (content_map := obj.as1.get('contentMap')):
+        fields['contentMap'] = {
+            lang: fields['content']
+            for lang, val in content_map.items() if val == obj.as1.get('content')
+        }
 
     # existing media, by URL, and other attachments, eg quoted posts
     existing = {}
@@ -1603,7 +1613,7 @@ def statuses_update(user, source, id):
 
     obj.our_as1 = {
         **{k: v for k, v in obj.as1.items()
-           if k not in ('image', 'attachments', 'summary', 'sensitive')},
+           if k not in ('image', 'attachments', 'contentMap', 'summary', 'sensitive')},
         **fields,
         **media,
     }

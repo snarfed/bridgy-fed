@@ -2495,6 +2495,46 @@ class MastodonApiTest(TestCase):
                     },
                 }, mock_post.call_args.kwargs['json'])
 
+    # createRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    def test_statuses_create_language(self, mock_create_task, mock_post):
+        common.RUN_TASKS_INLINE = False
+        user = self.make_atproto_user()
+
+        params = {'status': 'bonjour', 'language': 'fr'}
+        for kwargs in ({'data': params}, {'json': params}):
+            with self.subTest(kwargs=kwargs):
+                resp = self.post('/api/v1/statuses', user=user, **kwargs)
+                self.assertEqual(200, resp.status_code, resp.json)
+                self.assertEqual('fr', resp.json['language'])
+
+                self.assert_equals({
+                    'repo': 'did:plc:user',
+                    'collection': 'app.bsky.feed.post',
+                    'record': {
+                        '$type': 'app.bsky.feed.post',
+                        'text': 'bonjour',
+                        'createdAt': '2022-01-02T03:04:05.000Z',
+                        'langs': ['fr'],
+                    },
+                }, mock_post.call_args.kwargs['json'])
+
+                id = 'at://did:plc:user/app.bsky.feed.post/456'
+                self.assert_task(mock_create_task, 'receive', source_protocol='atproto',
+                                 authed_as='did:plc:user', id=id,
+                                 users=[user.key.urlsafe().decode()], our_as1={
+                    'objectType': 'note',
+                    'id': id,
+                    'content': 'bonjour',
+                    'contentMap': {'fr': 'bonjour'},
+                    'author': 'did:plc:user',
+                    'published': '2022-01-02T03:04:05+00:00',
+                })
+
     def test_statuses_create_missing_status(self):
         user = self.make_atproto_user()
         resp = self.post('/api/v1/statuses', user=user, data={})
@@ -3107,6 +3147,50 @@ class MastodonApiTest(TestCase):
                 'createdAt': '2022-01-02T03:04:05.000Z',
             },
         }, mock_post.call_args.kwargs['json'])
+
+    # putRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    def test_statuses_update_language(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        id = 'at://did:plc:user/app.bsky.feed.post/456'
+
+        for params, expected in (
+                ({'status': 'updated'}, 'fr'),  # preserves existing
+                ({'status': 'updated', 'language': 'es'}, 'es'),
+        ):
+            with self.subTest(params=params):
+                self.store_object(id=id, source_protocol='atproto', users=[user.key],
+                                  our_as1={
+                                      'objectType': 'note',
+                                      'content': 'bonjour',
+                                      'contentMap': {'fr': 'bonjour'},
+                                      'actor': 'did:plc:user',
+                                      'published': '2022-01-02T03:04:05.000Z',
+                                  })
+
+                resp = self.put(
+                    "/api/v1/statuses/at~3A~2F~2Fdid:plc:user~2Fapp.bsky.feed.post~2F456",
+                    user=user, data=params)
+                self.assertEqual(200, resp.status_code, resp.json)
+                self.assertEqual(expected, resp.json['language'])
+
+                self.assert_equals({
+                    'repo': 'did:plc:user',
+                    'collection': 'app.bsky.feed.post',
+                    'rkey': '456',
+                    'record': {
+                        '$type': 'app.bsky.feed.post',
+                        'text': 'updated',
+                        'createdAt': '2022-01-02T03:04:05.000Z',
+                        'langs': [expected],
+                    },
+                }, mock_post.call_args.kwargs['json'])
+                self.assertEqual({expected: 'updated'},
+                                 Object.get_by_id(id).our_as1['contentMap'])
 
     # putRecord
     @patch.object(util.session, 'post', return_value=requests_response({
