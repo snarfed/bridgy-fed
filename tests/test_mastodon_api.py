@@ -2362,6 +2362,69 @@ class MastodonApiTest(TestCase):
                 },
             }, mock_post.call_args.kwargs['json'])
 
+    # createRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    def test_statuses_create_spoiler_text_forces_sensitive(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+
+        resp = self.post('/api/v1/statuses', user=user, data={
+            'status': 'hello world',
+            'spoiler_text': 'spoilers',
+            'sensitive': 'false',
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual('spoilers', resp.json['spoiler_text'])
+        self.assertTrue(resp.json['sensitive'])
+
+        self.assert_equals({
+            'repo': 'did:plc:user',
+            'collection': 'app.bsky.feed.post',
+            'record': {
+                '$type': 'app.bsky.feed.post',
+                'text': '[spoilers]\n\nhello world',
+                'createdAt': '2022-01-02T03:04:05.000Z',
+                'labels': {
+                    '$type': 'com.atproto.label.defs#selfLabels',
+                    'values': [{'val': 'graphic-media'}],
+                },
+            },
+        }, mock_post.call_args.kwargs['json'])
+
+    # createRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    def test_statuses_create_sensitive(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+
+        for kwargs in ({'data': {'status': 'hello world', 'sensitive': 'true'}},
+                       {'json': {'status': 'hello world', 'sensitive': True}}):
+            with self.subTest(kwargs=kwargs):
+                resp = self.post('/api/v1/statuses', user=user, **kwargs)
+                self.assertEqual(200, resp.status_code, resp.json)
+                self.assertEqual('', resp.json['spoiler_text'])
+                self.assertTrue(resp.json['sensitive'])
+
+                self.assert_equals({
+                    'repo': 'did:plc:user',
+                    'collection': 'app.bsky.feed.post',
+                    'record': {
+                        '$type': 'app.bsky.feed.post',
+                        'text': 'hello world',
+                        'createdAt': '2022-01-02T03:04:05.000Z',
+                        'labels': {
+                            '$type': 'com.atproto.label.defs#selfLabels',
+                            'values': [{'val': 'graphic-media'}],
+                        },
+                    },
+                }, mock_post.call_args.kwargs['json'])
+
     def test_statuses_create_missing_status(self):
         user = self.make_atproto_user()
         resp = self.post('/api/v1/statuses', user=user, data={})
@@ -2753,6 +2816,66 @@ class MastodonApiTest(TestCase):
                     'createdAt': '2022-01-02T03:04:05.000Z',
                 },
             }, mock_post.call_args.kwargs['json'])
+
+    # putRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    def test_statuses_update_spoiler_text_sensitive(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        self.store_object(
+            id='at://did:plc:user/app.bsky.feed.post/456',
+            source_protocol='atproto', users=[user.key],
+            our_as1={
+                'objectType': 'note',
+                'content': 'hello',
+                'actor': 'did:plc:user',
+                'published': '2022-01-02T03:04:05.000Z',
+            })
+
+        resp = self.put(
+            "/api/v1/statuses/at~3A~2F~2Fdid:plc:user~2Fapp.bsky.feed.post~2F456",
+            user=user, data={'status': 'updated', 'spoiler_text': 'spoilers'})
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual('updated', resp.json['content'])
+        self.assertEqual('spoilers', resp.json['spoiler_text'])
+        self.assertTrue(resp.json['sensitive'])
+
+        self.assert_equals({
+            'repo': 'did:plc:user',
+            'collection': 'app.bsky.feed.post',
+            'rkey': '456',
+            'record': {
+                '$type': 'app.bsky.feed.post',
+                'text': '[spoilers]\n\nupdated',
+                'createdAt': '2022-01-02T03:04:05.000Z',
+                'labels': {
+                    '$type': 'com.atproto.label.defs#selfLabels',
+                    'values': [{'val': 'graphic-media'}],
+                },
+            },
+        }, mock_post.call_args.kwargs['json'])
+
+        # removing the content warning
+        resp = self.put(
+            "/api/v1/statuses/at~3A~2F~2Fdid:plc:user~2Fapp.bsky.feed.post~2F456",
+            user=user, data={'status': 'updated'})
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual('', resp.json['spoiler_text'])
+        self.assertFalse(resp.json['sensitive'])
+
+        self.assert_equals({
+            'repo': 'did:plc:user',
+            'collection': 'app.bsky.feed.post',
+            'rkey': '456',
+            'record': {
+                '$type': 'app.bsky.feed.post',
+                'text': 'updated',
+                'createdAt': '2022-01-02T03:04:05.000Z',
+            },
+        }, mock_post.call_args.kwargs['json'])
 
     # putRecord
     @patch.object(util.session, 'post', return_value=requests_response({

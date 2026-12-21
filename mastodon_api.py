@@ -362,6 +362,20 @@ def to_notification(obj):
 
 
 def to_relationship(user, **values):
+    """Generates a Mastodon ``Relationship`` with a given user.
+
+    https://docs.joinmastodon.org/entities/Relationship/
+
+    All boolean fields default to ``False``.
+
+    Args:
+      user (models.User): the other user in the relationship
+      values: ``Relationship`` fields to override the defaults, eg
+        ``following=True``
+
+    Returns:
+      dict: ``Relationship``
+    """
     return {
         'id': encode_id(user.key.id()),
         'following': False,
@@ -449,6 +463,31 @@ def to_statuses(objects):
     only_media = bool_param('only_media')
     return [s for s in non_none(to_status(obj) for obj in objects)
             if not (only_media and not s.get('media_attachments'))]
+
+
+def params_to_as1(params):
+    """Converts Mastodon API parameters to AS1 fields.
+
+    Handles ``status``, ``spoiler_text``, and ``sensitive``. Like Mastodon, a
+    non-empty ``spoiler_text`` implies ``sensitive``.
+
+    Args:
+      params (dict): request params
+
+    Returns:
+      dict: AS1 ``content``, and ``summary`` and ``sensitive`` if set
+    """
+    ret = {
+        'content': params.get('status') or '',
+    }
+
+    if spoiler_text := params.get('spoiler_text'):
+        ret['summary'] = spoiler_text
+
+    if spoiler_text or str(params.get('sensitive')).lower() in ('true', '1'):
+        ret['sensitive'] = True
+
+    return ret
 
 
 def prefetch_statuses(objs):
@@ -1436,8 +1475,8 @@ def statuses_create(user, source):
     params = request.get_json(silent=True) or request.values
     media_ids = (params.get('media_ids') or [] if request.is_json
                  else params.getlist('media_ids[]'))
-    text = params.get('status') or ''
-    if not text and not media_ids:
+    fields = params_to_as1(params)
+    if not fields['content'] and not media_ids:
         error('Missing required parameter: status')
 
     visibility = params.get('visibility') or 'public'
@@ -1445,12 +1484,12 @@ def statuses_create(user, source):
         error(f'Unsupported visibility {visibility}', status=422)
 
     # make AS1 note object
-    # TODO: poll, sensitive, spoiler_text, language
+    # TODO: poll, language
     note = {
         'objectType': 'note',
         'author': user.key.id(),
-        'content': text,
         'published': util.now().isoformat(),
+        **fields,
     }
 
     wrap = False
@@ -1478,7 +1517,7 @@ def statuses_update(user, source, id):
     params = request.get_json(silent=True) or request.values
     media_ids = (params.get('media_ids') if request.is_json
                  else params.getlist('media_ids[]') or None)
-    text = params.get('status') or ''
+    fields = params_to_as1(params)
 
     obj = load_object(id)
 
@@ -1495,7 +1534,7 @@ def statuses_update(user, source, id):
 
     if media_ids is None:
         media_ids = [encode_id(url) for url in existing]
-    if not text and not media_ids:
+    if not fields['content'] and not media_ids:
         error('Missing required parameter: status')
 
     media = {}
@@ -1504,16 +1543,16 @@ def statuses_update(user, source, id):
         media['attachments'] = atts + media.get('attachments', [])
 
     if not UIProtocol.owns_id(obj.key.id()):
-        # TODO: poll, sensitive, spoiler_text
+        # TODO: poll
         in_reply_to = as1.get_id(obj.as1, 'inReplyTo')
         note = {
             'objectType': 'note',
             'id': obj.id_as(user),
             'author': user.key.id(),
-            'content': text,
             'inReplyTo': in_reply_to,
             'published': obj.as1.get('published'),
             'updated': util.now().isoformat(),
+            **fields,
             **media,
         }
         collection = rkey = None
@@ -1543,8 +1582,9 @@ def statuses_update(user, source, id):
                 error(result.error_plain or "Couldn't update this status", status=502)
 
     obj.our_as1 = {
-        **{k: v for k, v in obj.as1.items() if k not in ('image', 'attachments')},
-        'content': text,
+        **{k: v for k, v in obj.as1.items()
+           if k not in ('image', 'attachments', 'summary', 'sensitive')},
+        **fields,
         **media,
     }
     enqueue_receive(user, obj.key.id(), obj.our_as1, changed=True)
