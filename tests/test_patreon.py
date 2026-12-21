@@ -224,6 +224,11 @@ class PatreonTest(TestCase):
             'patron_status': 'active_patron',
             'currently_entitled_amount_cents': 400,
         }
+        declined_recently = {
+            'patron_status': 'declined_patron',
+            'currently_entitled_amount_cents': 0,
+            'last_charge_date': '2021-12-30T00:00:00.000+00:00',
+        }
         for event, member, expected, is_donor in (
             ('members:pledge:create', paid, Membership.PAID, True),
             ('members:update', {'patron_status': 'active_patron',
@@ -235,6 +240,15 @@ class PatreonTest(TestCase):
              Membership.PAID, False),
             ('members:pledge:update', {'patron_status': 'declined_patron',
                                        'currently_entitled_amount_cents': 400},
+             Membership.FORMER, False),
+            # the grace period doesn't make non-donors into donors
+            ('members:pledge:update', declined_recently, Membership.FORMER, False),
+            ('members:update', paid, Membership.PAID, True),
+            # ...but it keeps existing donors
+            ('members:pledge:update', declined_recently, Membership.FORMER, True),
+            ('members:pledge:update', {'patron_status': 'declined_patron',
+                                       'currently_entitled_amount_cents': 0,
+                                       'last_charge_date': '2021-12-20T00:00:00.000+00:00'},
              Membership.FORMER, False),
             ('members:update', paid, Membership.PAID, True),
             ('members:pledge:delete', paid, Membership.FORMER, False),

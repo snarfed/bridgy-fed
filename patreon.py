@@ -3,6 +3,7 @@
 https://github.com/snarfed/bridgy-fed/issues/2760
 """
 from collections import defaultdict
+from datetime import timedelta
 import hmac
 import logging
 
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 # https://docs.patreon.com/#get-api-oauth2-v2-campaigns-campaign_id-members
 CAMPAIGN_ID = '14153710'
-API_MEMBERS_URL = f'https://www.patreon.com/api/oauth2/v2/campaigns/{CAMPAIGN_ID}/members?include=user&fields%5Bmember%5D=patron_status,currently_entitled_amount_cents&page%5Bcount%5D=1000'
+API_MEMBERS_URL = f'https://www.patreon.com/api/oauth2/v2/campaigns/{CAMPAIGN_ID}/members?include=user&fields%5Bmember%5D=patron_status,currently_entitled_amount_cents,last_charge_date&page%5Bcount%5D=1000'
 
 # Datastore key id of PatreonAuth with our creator tokens. Patreon user ids are
 # numeric, so this can't collide with a real user's PatreonAuth.
@@ -36,6 +37,10 @@ WEBHOOK_SECRET = util.read('patreon_webhook_secret')
 
 # Bridgy Plus minimum monthly pledge
 MIN_DONOR_CENTS = 400
+
+# how long existing donors stay donors after a declined payment, while Patreon
+# retries it
+DECLINED_GRACE_PERIOD = timedelta(days=7)
 
 
 def is_bridgy_plus_donor(auth):
@@ -195,6 +200,9 @@ def webhook():
 def update_donor(auth_key, user_keys, attrs):
     """Updates a Patreon account's membership and its linked users' ``is_donor``.
 
+    If their payment was declined within :const:`DECLINED_GRACE_PERIOD`, users who
+    are already donors stay donors. The grace period never makes anyone a donor.
+
     Args:
       auth_key (google.cloud.ndb.Key): :class:`PatreonAuth` key
       user_keys (sequence of google.cloud.ndb.Key): :class:`models.User` keys
@@ -213,12 +221,21 @@ def update_donor(auth_key, user_keys, attrs):
 
     logger.info(f'Patreon user {auth_key.id()} membership: {auth.get_membership()}')
     is_donor = is_bridgy_plus_donor(auth)
+    in_grace_period = bool(
+        attrs and attrs.get('patron_status') == 'declined_patron'
+        and (last_charge := attrs.get('last_charge_date'))
+        and util.now() - util.parse_iso8601(last_charge) < DECLINED_GRACE_PERIOD)
 
     for user in ndb.get_multi(user_keys):
-        if user and user.is_donor != is_donor:
-            logger.info(f'Setting {user.key.id()} is_donor={is_donor}')
-            user.is_donor = is_donor
-            user.put()
+        if not user or user.is_donor == is_donor:
+            continue
+        elif user.is_donor and in_grace_period:
+            logger.info(f'Keeping {user.key.id()} as donor, payment declined at {last_charge}, still in grace period')
+            continue
+
+        logger.info(f'Setting {user.key.id()} is_donor={is_donor}')
+        user.is_donor = is_donor
+        user.put()
 
 
 #
