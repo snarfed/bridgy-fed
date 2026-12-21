@@ -266,6 +266,22 @@ arroba.server.storage.commit(
 ```
 
 
+CircleCI deploy credentials
+---
+CircleCI deploys to GCP as the `circleci-continuous-deploy` service account, with short-lived credentials via OpenID Connect and workload identity federation ([CircleCI docs](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/#setting-up-gcp), [GCP docs](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)). There's no service account key.
+
+* **CircleCI:** the `gcp-deploy` context, in Organization Settings → Contexts. It has no env vars. Only deploy jobs use it, in `.circleci/config.yml`.
+* **GCP:** the `circleci` workload identity pool and provider in `bridgy-federated`. The provider's attribute condition only accepts `$CIRCLE_OIDC_TOKEN_V3` tokens from this CircleCI project, for code and CI config from this repo's `main` branch, in jobs that use the `gcp-deploy` context. It maps `google.subject` to the CircleCI job id, which shows up in audit logs.
+* **IAM:** the provider's `attribute.project_id` principal set has `roles/iam.workloadIdentityUser` on the service account.
+* **Jobs:** `auth-gcloud` in `.circleci/config.yml` writes the token to a file, generates a credential config with `gcloud iam workload-identity-pools create-cred-config`, and logs in with it.
+
+Gotchas:
+
+* CircleCI's docs map `google.subject` to `assertion.sub`, but the V3 token's `sub` is over GCP's 253 byte limit.
+* The condition's error doesn't say which check failed. To see the token's claims, print its payload, not the whole token: `echo $CIRCLE_OIDC_TOKEN_V3 | cut -d. -f2 | tr '_-' '/+' | base64 -d`.
+* Always read the condition back with `describe` after changing it, especially if it's built with shell variables. An empty value can silently break it, or even make it accept tokens it shouldn't.
+
+
 GCP Artifact Registry cleanup policies
 ---
 `[artifact-registry-cleanup-policy.json](https://github.com/snarfed/bridgy-fed/blob/main/artifact-registry-cleanup-policy.json)` is an [Artifact Registry cleanup policy](https://docs.cloud.google.com/artifact-registry/docs/repositories/cleanup-policy) that automatically deletes old Docker images built by Cloud Build in our repos. [Background.](https://github.com/snarfed/bridgy-fed/issues/2473)

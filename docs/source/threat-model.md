@@ -39,7 +39,7 @@ Overall, we're fairly confident in the application level security of the service
 Most of our risk is in key custody and operations:
 
 * **Key custody is concentrated.** Each bridged user has their own keys, but they're encrypted in the datastore with the same single key. A remote code execution vulnerability could decrypt them all.
-* **GCP account permissions are over-provisioned.**
+* **GCP runtime service accounts are over-provisioned.**
 * **No intrusion detection, SIEM, etc.** Among other things, we have the usual discoverability problem: if we get owned, we're unlikely to discover it quickly on our own.
 * **No incident response prep.** We don't yet have playbooks for incident response, key rotation, etc.
 
@@ -47,7 +47,7 @@ What we're doing:
 
 * **Move secrets into a secrets manager.**
 * **Use [KMS envelope encryption](https://docs.cloud.google.com/kms/docs/envelope-encryption) for keys.**
-* **Narrow cloud and CI permissions.**
+* **Narrow cloud permissions.**
 * **Monitor [plc.directory](https://plc.directory/).**
 * **And more...**
 
@@ -80,7 +80,7 @@ GCP services used, outside the trust boundary:
 
 Outside GCP:
 
-* **CI/CD:** GitHub and CircleCI, which deploys to production with its own service account (SC-*).
+* **CI/CD:** GitHub and CircleCI, which deploys to production with its own deploy-only service account (C34, SC-*).
 * **Operators**, ie us, with GCP and GitHub access (A1, ADM-6, INF-5).
 * **Trusted upstream services:** plc.directory, the Bluesky relay, appview, and mod service, Farcaster hubs, and Nostr relays (adversary 5, AUTH-3, AUTH-4).
 * **The internet:** users, fediverse instances, PDSes, web sites, and everything else that sends us requests or that we fetch from (adversaries 1-4).
@@ -185,6 +185,7 @@ Development and operations:
 * **C28: Google account security.** Phishing-resistant 2FA required.
 * **C22: GitHub account security.** Hardware security key 2FA, only read-only CI deploy keys, audited tokens and authorized apps. Pull requests from forks get no secrets. Deploys run from `main` only. Force pushes are blocked. (SC-3, SC-6)
 * **C23: Dependencies.** External dependencies are pinned to individual versions, installed with [Socket Firewall](https://docs.socket.dev/docs/socket-firewall-overview), and updated by Dependabot. GitHub Actions are all GitHub's own. (SC-4, SC-5, SC-7)
+* **C34: Deploy-only CI account with short-lived credentials.** CircleCI's service account can only deploy and change traffic on our App Engine and Cloud Run services, create datastore indexes, update task queues, act as our two runtime service accounts, and upload to App Engine's staging bucket. Its role grants are all limited to those. CI deploys with short-lived credentials using [OpenID Connect and workload identity federation](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/). (SC-3, INF-1)
 * **C24: Manual opt-out review.** Opt-out requests are checked manually, including DMARC, SPF and DKIM results. (LIFE-3)
 * **C25: Vulnerability disclosure** through private [GitHub security advisories](https://github.com/snarfed/bridgy-fed/security/advisories), documented in [our docs](https://fed.brid.gy/docs#vulnerability) and `SECURITY.md`. (ORG-3)
 * **C29:** internal only.
@@ -299,8 +300,8 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 
 ### 2.10 Supply chain and CI/CD
 
-**SC-3: CI credentials (H/M, P1).** CI holds deploy credentials and secrets. Pull requests from forks get none, and deploys only run from `main`.  
-*Plan:* move CI to short-lived OIDC credentials with workload identity federation, limited to `main`, with a deploy-only role.
+**SC-3: CI credentials (H/L, P2).** CI holds deploy secrets (KEY-3). Pull requests from forks get none, and deploys only run from `main`. The service account is deploy-only, with short-lived credentials limited to `main` and deploy jobs (C34).  
+*Plan:* limit deploy secrets to deploy jobs too.
 
 **SC-5: Socket Firewall in CI isn't pinned (M/L, P2).** It's the control that makes fast dependency auto-merge safe (SC-4), so it should be trustworthy itself.  
 *Plan:* pin it to a release with a checksum.
@@ -308,7 +309,7 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 
 ### 2.11 Cloud infrastructure and data
 
-**INF-1: Cloud permissions are much broader than necessary (H/M, P1).**  
+**INF-1: Cloud permissions are much broader than necessary (H/M, P1).** Our runtime service accounts, GCP's default App Engine and Compute accounts, have Editor on the whole project.  
 *Plan:* least-privilege service accounts per service, guided by Google's IAM Recommender.
 
 **INF-2:** Internal only.
@@ -335,7 +336,7 @@ Currently none.
 
 ### P1: next quarter
 
-1. **Narrow access:** Narrow GCP service accounts to least privilege. Switch the account CircleCI uses to deploy-only, [via OpenID Connect](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-providers). (SC-3, INF-1)
+1. **Narrow access:** Narrow GCP runtime service accounts to least privilege. (INF-1)
 2. **Start using Secrets Manager** ([#2495](https://github.com/snarfed/bridgy-fed/issues/2495)), then rotate every secret. (KEY-3)
 3. **Split keys:** KMS envelope encryption for encrypting private keys, and separate keys for tokens, sessions, internal APIs and other apps. (KEY-2, KEY-4)
 4. **PLC monitoring:** alert on any PLC operation we didn't create for the DIDs we host. (KEY-1, KEY-7)
