@@ -1515,6 +1515,13 @@ def statuses_create(user, source):
             'inReplyTo': target_id or orig_obj.key.id(),
         })
 
+    if quoted_status_id := params.get('quoted_status_id'):
+        quoted = load_object(quoted_status_id)
+        note['attachments'] = [{
+            'objectType': 'note',
+            'id': bridged_id(user, quoted) or quoted.key.id(),
+        }]
+
     blobs = add_media(note, media_ids, user)
     id = create_native(user, source, note, wrap=wrap, blobs=blobs)
 

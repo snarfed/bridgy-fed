@@ -2844,6 +2844,167 @@ class MastodonApiTest(TestCase):
             'published': '2022-01-02T03:04:05+00:00',
         })
 
+    # createRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    # getRecord
+    @patch.object(util.session, 'get', return_value=requests_response({
+        'uri': 'at://did:plc:bob/app.bsky.feed.post/123',
+        'cid': 'bafyreibobsyddddddddddddddddddddddddddddddddddddddddddddd',
+        'value': {},
+    }))
+    def test_statuses_create_quote(self, _, mock_post):
+        user = self.make_atproto_user()
+        self.make_user('fake:bob', cls=Fake, enabled_protocols=['atproto'],
+                       copies=[Target(uri='did:plc:bob', protocol='atproto')])
+        self.store_object(
+            id='fake:post',
+            source_protocol='fake',
+            copies=[Target(uri='at://did:plc:bob/app.bsky.feed.post/123',
+                           protocol='atproto')],
+            our_as1={'objectType': 'note', 'actor': 'fake:bob', 'content': 'orig'})
+
+        params = {'status': 'a quote', 'quoted_status_id': 'fake~3Apost'}
+        for kwargs in ({'data': params}, {'json': params}):
+            with self.subTest(kwargs=kwargs):
+                resp = self.post('/api/v1/statuses', user=user, **kwargs)
+                self.assertEqual(200, resp.status_code, resp.json)
+                self.assertEqual('accepted', resp.json['quote']['state'])
+                self.assertEqual('fake~3Apost',
+                                 resp.json['quote']['quoted_status']['id'])
+
+                self.assert_equals({
+                    'repo': 'did:plc:user',
+                    'collection': 'app.bsky.feed.post',
+                    'record': {
+                        '$type': 'app.bsky.feed.post',
+                        'text': 'a quote',
+                        'createdAt': '2022-01-02T03:04:05.000Z',
+                        'embed': {
+                            '$type': 'app.bsky.embed.record',
+                            'record': {
+                                'uri': 'at://did:plc:bob/app.bsky.feed.post/123',
+                                'cid': 'bafyreibobsyddddddddddddddddddddddddddddddddddddddddddddd',
+                            },
+                        },
+                    },
+                }, mock_post.call_args.kwargs['json'])
+
+    # createRecord
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'uri': 'at://did:plc:user/app.bsky.feed.post/456',
+        'cid': 'bafyreipostsyddddddddddddddddddddddddddddddddddddddddddd',
+    }))
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    def test_statuses_create_quote_not_bridged(self, mock_create_task, mock_post):
+        common.RUN_TASKS_INLINE = False
+        user = self.make_atproto_user()
+        self.make_user('https://mas.to/users/bob', cls=ActivityPub,
+                       manual_opt_out=True)
+        self.store_object(id='https://mas.to/post', source_protocol='activitypub',
+                          our_as1={
+                              'objectType': 'note',
+                              'content': 'orig',
+                              'author': 'https://mas.to/users/bob',
+                          })
+
+        resp = self.post('/api/v1/statuses', user=user, data={
+            'status': 'a quote',
+            'quoted_status_id': 'https~3A~2F~2Fmas.to~2Fpost',
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+
+        self.assert_equals({
+            'repo': 'did:plc:user',
+            'collection': 'app.bsky.feed.post',
+            'record': {
+                '$type': 'app.bsky.feed.post',
+                'text': 'a quote',
+                'createdAt': '2022-01-02T03:04:05.000Z',
+                'embed': {
+                    '$type': 'app.bsky.embed.external',
+                    'external': {
+                        '$type': 'app.bsky.embed.external#external',
+                        'uri': 'https://mas.to/post',
+                        'title': '',
+                        'description': '',
+                    },
+                },
+            },
+        }, mock_post.call_args.kwargs['json'])
+
+        id = 'at://did:plc:user/app.bsky.feed.post/456'
+        self.assert_task(mock_create_task, 'receive', source_protocol='atproto',
+                         authed_as='did:plc:user', id=id,
+                         users=[user.key.urlsafe().decode()], our_as1={
+            'objectType': 'note',
+            'id': id,
+            'content': 'a quote',
+            'author': 'did:plc:user',
+            'published': '2022-01-02T03:04:05+00:00',
+            'attachments': [{'objectType': 'note', 'id': 'https://mas.to/post'}],
+        })
+
+    @patch.object(util, 'requests_get', return_value=requests_response(
+        '', url='https://alice.com/',
+        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
+    ))
+    # Micropub create
+    @patch.object(util.session, 'post', return_value=requests_response(
+        '', status=201, headers={'Location': 'https://alice.com/quote'}))
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    def test_statuses_create_quote_web_user(self, mock_create_task, mock_post, _):
+        common.RUN_TASKS_INLINE = False
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+        self.make_user('https://mas.to/users/bob', cls=ActivityPub)
+        self.store_object(id='https://mas.to/post', source_protocol='activitypub',
+                          our_as1={
+                              'objectType': 'note',
+                              'content': 'orig',
+                              'author': 'https://mas.to/users/bob',
+                          })
+
+        resp = self.post('/api/v1/statuses', user=user, data={
+            'status': 'a quote',
+            'quoted_status_id': 'https~3A~2F~2Fmas.to~2Fpost',
+        })
+        self.assertEqual(200, resp.status_code, resp.json)
+
+        quoted_id = 'https://ap.brid.gy/convert/web/https://mas.to/post'
+        self.assertEqual({
+            'type': ['h-entry'],
+            'properties': {
+                'content': ['a quote'],
+                'quotation-of': [quoted_id],
+                'published': ['2022-01-02T03:04:05+00:00'],
+            },
+        }, mock_post.call_args.kwargs['json'])
+
+        self.assert_task(mock_create_task, 'receive', source_protocol='web',
+                         authed_as='alice.com', id='https://alice.com/quote',
+                         users=[user.key.urlsafe().decode()], our_as1={
+            'objectType': 'note',
+            'id': 'https://alice.com/quote',
+            'content': 'a quote',
+            'author': 'alice.com',
+            'published': '2022-01-02T03:04:05+00:00',
+            'attachments': [{'objectType': 'note', 'id': quoted_id}],
+        })
+
+    @patch.object(util.session, 'post')
+    def test_statuses_create_quote_not_found(self, mock_post):
+        user = self.make_atproto_user()
+        resp = self.post('/api/v1/statuses', user=user, data={
+            'status': 'a quote',
+            'quoted_status_id': 'fake~3Apost',
+        })
+        self.assertEqual(404, resp.status_code)
+        mock_post.assert_not_called()
+
     def test_statuses_create_non_atproto_user(self):
         resp = self.post('/api/v1/statuses', data={'status': 'hi'})
         self.assertEqual(501, resp.status_code)
