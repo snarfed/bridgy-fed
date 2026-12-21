@@ -89,6 +89,7 @@ class MastodonOAuthTest(TestCase):
             'redirect_uri': 'https://app.example/callback',
             'redirect_uris': ['https://app.example/callback'],
             'website': 'http://foo',
+            'scopes': ['read'],
             'vapid_key': '',
         }, app, ignore=['id', 'client_id', 'client_secret'])
         self.assertTrue(app['id'])
@@ -108,6 +109,7 @@ class MastodonOAuthTest(TestCase):
             'redirect_uri': 'https://app.example/callback',
             'redirect_uris': ['https://app.example/callback'],
             'website': 'http://foo',
+            'scopes': ['read'],
             'vapid_key': '',
         }, resp.json, ignore=['id', 'client_id', 'client_secret'])
         self.assertTrue(resp.json['id'])
@@ -152,6 +154,24 @@ class MastodonOAuthTest(TestCase):
                 }, base_url=BASE_URL)
                 self.assertEqual(400, resp.status_code)
 
+    def test_register_app_scopes(self):
+        for scopes, expected in (
+                ('read write:statuses', ['read', 'write:statuses']),
+                ('read push admin:read unknown', ['read']),
+                ('push', []),
+                ('', ['read']),
+        ):
+            with self.subTest(scopes=scopes):
+                self.assertEqual(expected, self.register_app(scopes=scopes)['scopes'])
+
+    def test_register_app_scopes_not_string(self):
+        resp = self.client.post('/api/v1/apps', json={
+            'client_name': 'My App',
+            'redirect_uris': 'https://app.example/callback',
+            'scopes': {'x': 'read'},
+        }, base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
+
     def test_metadata(self):
         resp = self.client.get('/.well-known/oauth-authorization-server',
                                base_url=BASE_URL)
@@ -161,6 +181,7 @@ class MastodonOAuthTest(TestCase):
                          resp.json['authorization_endpoint'])
         self.assertEqual('https://web.brid.gy/oauth/token',
                          resp.json['token_endpoint'])
+        self.assertEqual(list(mastodon_oauth.SCOPES), resp.json['scopes_supported'])
 
     def test_authorize_renders_login_form(self):
         app = self.register_app(website='https://app.example/home')
@@ -174,6 +195,68 @@ class MastodonOAuthTest(TestCase):
 My App
 </a>""", body)
         self.assertIn('IndieAuth', body)
+
+    def test_authorize_shows_permissions(self):
+        app = self.register_app(scopes='read write follow push')
+        qs = self.authorize_query(
+            app['client_id'], scope='read read:accounts write:statuses push')
+        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+        self.assertEqual(200, resp.status_code)
+        # read:accounts is redundant with read, and we don't support push
+        self.assert_multiline_in("""\
+<p class="row big">It will be able to:</p>
+Read all of your account&#39;s data<br>
+Create, edit, delete, and repost posts<br>
+<p class="row big">You'll then be sent to""",
+            resp.get_data(as_text=True), ignore_blanks=True)
+
+    def test_authorize_no_allowed_scopes(self):
+        app = self.register_app(scopes='read')
+        for scope in 'write', 'push', 'unknown':
+            with self.subTest(scope=scope):
+                qs = self.authorize_query(app['client_id'], scope=scope)
+                resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+                self.assertEqual(302, resp.status_code)
+                location = urlparse(resp.headers['Location'])
+                self.assertEqual('app.example', location.netloc)
+                query = parse_qs(location.query)
+                self.assertEqual(['invalid_scope'], query['error'])
+                self.assertEqual(['xyz'], query['state'])
+
+    def test_token_scope(self):
+        for registered, requested, expected in (
+                ('read write', 'read write', 'read write'),
+                ('read write', 'write:statuses', 'write:statuses'),
+                ('read', 'read write', 'read'),
+                ('read write push', 'read write push', 'read write'),
+                ('follow', 'write:follows write:statuses', 'write:follows'),
+                ('read write', None, 'read'),
+        ):
+            with self.subTest(registered=registered, requested=requested):
+                app = self.register_app(scopes=registered)
+                kwargs = {'scope': requested} if requested else {}
+                qs = self.authorize_query(app['client_id'], **kwargs)
+                location = self.login(app['client_id'], authorize_qs=qs)
+                code = parse_qs(urlparse(location).query)['code'][0]
+
+                resp = self.client.post('/oauth/token', data={
+                    'grant_type': 'authorization_code',
+                    'code': code,
+                    'redirect_uri': 'https://app.example/callback',
+                    'client_id': app['client_id'],
+                    'client_secret': app['client_secret'],
+                }, base_url=BASE_URL)
+                self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual(expected, resp.json['scope'])
+
+                token = oauth_server.decode_jwt(resp.json['access_token'],
+                                                mastodon_oauth.TOKEN_TYP)
+                self.assertEqual(expected, token['scope'])
+
+    def test_client_without_registered_scopes(self):
+        """Clients registered before we stored scopes can request any of them."""
+        client = mastodon_oauth.Client('my-client', {'redirect_uris': []})
+        self.assertEqual('read write', client.get_allowed_scope('read write push'))
 
     def test_authorize_login_form_no_web_website(self):
         app = self.register_app(website='javascript://app.example/%0Aalert(1)')
@@ -286,7 +369,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
 
         self.assert_equals({
             'token_type': 'Bearer',
-            'scope': '',
+            'scope': 'read',
         }, resp.json, ignore=['access_token', 'created_at'])
         self.assertTrue(resp.json['access_token'])
 
@@ -335,7 +418,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
 
         self.assert_equals({
             'token_type': 'Bearer',
-            'scope': '',
+            'scope': 'read',
         }, resp.json, ignore=['access_token', 'created_at'])
         self.assertTrue(resp.json['access_token'])
 
@@ -418,7 +501,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
 
         self.assert_equals({
             'token_type': 'Bearer',
-            'scope': '',
+            'scope': 'read',
         }, resp.json, ignore=['access_token', 'created_at'])
         self.assertTrue(resp.json['access_token'])
 

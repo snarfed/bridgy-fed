@@ -5,7 +5,7 @@ import logging
 import os
 from urllib.parse import parse_qs, unquote, urlparse
 
-from authlib.integrations.flask_oauth2.resource_protector import current_token
+from authlib.integrations.flask_oauth2.errors import _HTTPException
 from flask import request
 from google.cloud import ndb
 from granary import as1, as2, bluesky
@@ -33,7 +33,7 @@ from domains import DOMAINS, PRIMARY_DOMAIN
 from flask_app import app
 import ids
 import mastodon_oauth
-from mastodon_oauth import require_oauth
+from mastodon_oauth import covering_scopes, require_oauth
 import memcache
 import models
 from models import Follower, Object, PROTOCOLS
@@ -143,20 +143,29 @@ def non_none(seq):
     return [elem for elem in seq if elem is not None]
 
 
-def auth(granary_source=False):
+def auth(scope, granary_source=False):
     """Requires a valid bearer token, resolves it to a :class:`models.User`.
+
+    Each endpoint's scope should be the same as Mastodon's.
+    https://github.com/mastodon/mastodon/tree/main/app/controllers/api
 
     Passes the resolved user to the wrapped view function as a ``user`` kwarg.
 
     Args:
+      * scope (str or dict): granular OAuth scope that the token must have, or have
+        a broader scope that covers it. For endpoints with a ``verb`` URL
+        parameter, may be a dict that maps verb to scope.
       * granary_source (bool): if true, generates a :class:`granary.source.Source`
         for the user and passes it as the ``source`` kwarg.
     """
     def decorator(fn):
-        @require_oauth()
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
-            if not (user := current_token.get_user()):
+            needed = scope[kwargs['verb']] if isinstance(scope, dict) else scope
+            with require_oauth.acquire(covering_scopes(needed)) as token:
+                user = token.get_user()
+
+            if not user:
                 error('Account not found', status=401)
             logger.info(f'Logged in as {user.key.id()} for {request.url}')
 
@@ -1003,6 +1012,10 @@ def json_error(e):
     if isinstance(e, MethodNotAllowed) and e.valid_methods == ['OPTIONS']:
         e = NotFound("Sorry, Bridgy Fed doesn't support this.")
 
+    # authlib's errors already have JSON bodies, and no description
+    if isinstance(e, _HTTPException):
+        return e.body, e.code, e.headers
+
     headers = {name: val for name, val in e.get_headers()
                if name.lower() not in ('content-type', 'content-length')}
     return {
@@ -1179,13 +1192,13 @@ def instance_terms_of_service():
 
 
 @app.get('/api/v1/accounts/verify_credentials', provide_automatic_options=False)
-@auth()
+@auth('profile')
 def verify_credentials(user):
     return to_account(user)
 
 
 @app.get('/api/v1/preferences', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 def preferences(user):
     # TODO
     return {
@@ -1198,7 +1211,7 @@ def preferences(user):
 
 
 @app.get('/api/v1/accounts/lookup', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 @cache_global
 def accounts_lookup(user):
     if user := load_user(get_required_param('acct')):
@@ -1208,7 +1221,7 @@ def accounts_lookup(user):
 
 
 @app.get('/api/v1/accounts/relationships', provide_automatic_options=False)
-@auth()
+@auth('read:follows')
 # not cached since clients reread this immediately after following/unfollowing someone
 def accounts_relationships(user):
     relationships = []
@@ -1240,7 +1253,7 @@ def accounts_relationships(user):
 
 @app.post('/api/v1/accounts/<path:id>/<any(follow,block):verb>',
           provide_automatic_options=False)
-@auth(granary_source=True)
+@auth({'follow': 'write:follows', 'block': 'write:blocks'}, granary_source=True)
 def accounts_follow_or_block(user, source, id, verb):
     if not (target := load_account_id(id)):
         error('Account not found', status=404)
@@ -1257,7 +1270,7 @@ def accounts_follow_or_block(user, source, id, verb):
 
 
 @app.post('/api/v1/accounts/<path:id>/unfollow', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:follows', granary_source=True)
 def accounts_unfollow(user, source, id):
     if not (target := load_account_id(id)):
         error('Account not found', status=404)
@@ -1275,7 +1288,7 @@ def accounts_unfollow(user, source, id):
 
 
 @app.post('/api/v1/accounts/<path:id>/unblock', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:blocks', granary_source=True)
 def accounts_unblock(user, source, id):
     if not (target := load_account_id(id)):
         error('Account not found', status=404)
@@ -1291,14 +1304,14 @@ def accounts_unblock(user, source, id):
 
 
 @app.get('/api/v1/follow_requests', provide_automatic_options=False)
-@auth()
+@auth('read:follows')
 def follow_requests(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/accounts/<path:id>', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 @cache_global
 def accounts_get(user, id):
     if user := load_account_id(id):
@@ -1308,7 +1321,7 @@ def accounts_get(user, id):
 
 
 @app.get('/api/v1/accounts/<path:id>/statuses', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 @cache_global
 def accounts_statuses(user, id):
     # TODO: tagged param
@@ -1349,7 +1362,7 @@ def accounts_statuses(user, id):
 
 
 @app.get('/api/v1/accounts/<path:id>/followers', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 @cache_global
 def accounts_followers(user, id):
     if not (other := load_account_id(id)):
@@ -1360,7 +1373,7 @@ def accounts_followers(user, id):
 
 
 @app.get('/api/v1/accounts/<path:id>/following', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 @cache_global
 def accounts_following(user, id):
     if not (other := load_account_id(id)):
@@ -1371,28 +1384,28 @@ def accounts_following(user, id):
 
 
 @app.get('/api/v1/accounts/<path:id>/featured_tags', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 def accounts_featured_tags(user, id):
     # TODO
     return []
 
 
 @app.get('/api/v1/accounts/<path:id>/lists', provide_automatic_options=False)
-@auth()
+@auth('read:lists')
 def accounts_lists(user, id):
     # TODO
     return []
 
 
 @app.get('/api/v1/accounts/<path:id>/endorsements', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 def accounts_endorsements(user, id):
     # TODO
     return []
 
 
 @app.get('/api/v1/accounts/familiar_followers', provide_automatic_options=False)
-@auth()
+@auth('read:follows')
 def accounts_familiar_followers(user):
     # TODO
     ids = request.args.getlist('id[]') + request.args.getlist('id')
@@ -1400,28 +1413,28 @@ def accounts_familiar_followers(user):
 
 
 @app.get('/api/v1/followed_tags', provide_automatic_options=False)
-@auth()
+@auth('read:follows')
 def followed_tags(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/blocks', provide_automatic_options=False)
-@auth()
+@auth('read:blocks')
 def blocks(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/bookmarks', provide_automatic_options=False)
-@auth()
+@auth('read:bookmarks')
 def bookmarks(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/domain_blocks', provide_automatic_options=False)
-@auth()
+@auth('read:blocks')
 @cache_user
 def domain_blocks_get(user):
     blocklists = ndb.get_multi(user.blocks)
@@ -1429,7 +1442,7 @@ def domain_blocks_get(user):
 
 
 @app.get('/api/v1/favourites', provide_automatic_options=False)
-@auth()
+@auth('read:favourites')
 # not cached since clients reread this immediately after liking a post
 def favourites(user):
     likes = Object.query(Object.users == user.key,
@@ -1444,7 +1457,7 @@ def favourites(user):
 
 
 @app.get('/api/v1/statuses', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 @cache_global
 def statuses_multiple(user):
     ids = [decode_id(id) for id in
@@ -1456,7 +1469,7 @@ def statuses_multiple(user):
 
 
 @app.get('/api/v1/statuses/<path:id>', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 # not cached since clients reread this immediately after reposting
 # (except we don't populate reblogged anyway yet)
 def statuses_single(user, id):
@@ -1467,7 +1480,7 @@ def statuses_single(user, id):
 
 
 @app.post('/api/v1/statuses', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:statuses', granary_source=True)
 def statuses_create(user, source):
     """
     https://docs.joinmastodon.org/methods/statuses/#create
@@ -1512,7 +1525,7 @@ def statuses_create(user, source):
 
 
 @app.put('/api/v1/statuses/<path:id>', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:statuses', granary_source=True)
 def statuses_update(user, source, id):
     params = request.get_json(silent=True) or request.values
     media_ids = (params.get('media_ids') if request.is_json
@@ -1592,7 +1605,7 @@ def statuses_update(user, source, id):
 
 
 @app.delete('/api/v1/statuses/<path:id>', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:statuses', granary_source=True)
 def statuses_delete(user, source, id):
     obj = load_object(id)
 
@@ -1613,7 +1626,8 @@ def statuses_delete(user, source, id):
 
 @app.post('/api/v1/statuses/<path:id>/<any(favourite,reblog):verb>',
           provide_automatic_options=False)
-@auth(granary_source=True)
+@auth({'favourite': 'write:favourites', 'reblog': 'write:statuses'},
+      granary_source=True)
 def statuses_favourite_or_reblog(user, source, id, verb):
     obj = load_object(id)
 
@@ -1634,7 +1648,8 @@ def statuses_favourite_or_reblog(user, source, id, verb):
 
 @app.post('/api/v1/statuses/<path:id>/<any(unfavourite,unreblog):verb>',
           provide_automatic_options=False)
-@auth(granary_source=True)
+@auth({'unfavourite': 'write:favourites', 'unreblog': 'write:statuses'},
+      granary_source=True)
 def statuses_unfavourite_or_unreblog(user, source, id, verb):
     orig_obj = load_object(id)
 
@@ -1654,7 +1669,7 @@ def statuses_unfavourite_or_unreblog(user, source, id, verb):
 
 
 @app.get('/api/v1/statuses/<path:id>/context', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 @cache_global
 def statuses_context(user, id):
     obj = load_object(id)
@@ -1700,7 +1715,7 @@ def statuses_context(user, id):
 
 
 @app.get('/api/v1/statuses/<path:id>/favourited_by', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 def statuses_favourited_by(user, id):
     load_object(id)
     # likes aren't indexed by target, so we can't look them up efficiently
@@ -1708,7 +1723,7 @@ def statuses_favourited_by(user, id):
 
 
 @app.get('/api/v1/statuses/<path:id>/reblogged_by', provide_automatic_options=False)
-@auth()
+@auth('read:accounts')
 def statuses_reblogged_by(user, id):
     load_object(id)
     # reposts aren't indexed by target, so we can't look them up efficiently
@@ -1717,7 +1732,7 @@ def statuses_reblogged_by(user, id):
 
 @app.post('/api/v1/media', provide_automatic_options=False)
 @app.post('/api/v2/media', provide_automatic_options=False)
-@auth(granary_source=True)
+@auth('write:media', granary_source=True)
 def media_create(user, source):
     """Uploads media to the user's native account.
 
@@ -1769,7 +1784,7 @@ def media_create(user, source):
 
 
 @app.get('/api/v1/media/<id>', provide_automatic_options=False)
-@auth()
+@auth('write:media')
 def media_get(user, id):
     """
     https://docs.joinmastodon.org/methods/media/#get
@@ -1785,7 +1800,7 @@ def media_get(user, id):
 
 
 @app.put('/api/v1/media/<id>', provide_automatic_options=False)
-@auth()
+@auth('write:media')
 def media_update(user, id):
     """
     https://docs.joinmastodon.org/methods/media/#update
@@ -1800,7 +1815,7 @@ def media_update(user, id):
 
 
 @app.delete('/api/v1/media/<id>', provide_automatic_options=False)
-@auth()
+@auth('write:media')
 def media_delete(user, id):
     """
     https://docs.joinmastodon.org/methods/media/#delete
@@ -1815,7 +1830,7 @@ def media_delete(user, id):
 
 
 @app.get('/api/v1/timelines/home', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 @cache_user
 def timelines_home(user):
     # user keys
@@ -1852,7 +1867,7 @@ def timelines_home(user):
 
 
 @app.get('/api/v1/timelines/public', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 @cache_global
 def timelines_public(user):
     local = bool_param('local')
@@ -1870,48 +1885,48 @@ def timelines_public(user):
 
 
 @app.get('/api/v1/timelines/tag/<hashtag>', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 def timelines_tag(user, hashtag):
     return []
 
 
 @app.get('/api/v1/conversations', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 def conversations(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/lists', provide_automatic_options=False)
-@auth()
+@auth('read:lists')
 def lists(user):
     # TODO
     return []
 
 
 @app.get('/api/v1/lists/<path:id>', provide_automatic_options=False)
-@auth()
+@auth('read:lists')
 def lists_get(user, id):
     # TODO
     error('List not found', status=404)
 
 
 @app.get('/api/v1/lists/<path:id>/accounts', provide_automatic_options=False)
-@auth()
+@auth('read:lists')
 def lists_accounts(user, id):
     # TODO
     error('List not found', status=404)
 
 
 @app.get('/api/v1/markers', provide_automatic_options=False)
-@auth()
+@auth('read:statuses')
 def markers(user):
     # TODO
     return {}
 
 
 @app.get('/api/v1/notifications', provide_automatic_options=False)
-@auth()
+@auth('read:notifications')
 @cache_user
 def notifications_list(user):
     # TODO: unbridged notifs
@@ -1930,7 +1945,7 @@ def notifications_list(user):
 
 
 @app.get('/api/v1/notifications/<path:id>', provide_automatic_options=False)
-@auth()
+@auth('read:notifications')
 @cache_user
 def notifications_get(user, id):
     obj = Object.get_by_id(decode_id(id))
@@ -1942,7 +1957,7 @@ def notifications_get(user, id):
 
 
 @app.get('/api/v1/notifications/unread_count', provide_automatic_options=False)
-@auth()
+@auth('read:notifications')
 @cache_user
 def notifications_unread_count(user):
     # we don't currently track read vs unread
@@ -1950,7 +1965,7 @@ def notifications_unread_count(user):
 
 
 @app.get('/api/v2/notifications', provide_automatic_options=False)
-@auth()
+@auth('read:notifications')
 @cache_user
 def grouped_notifications_list(user):
     """https://docs.joinmastodon.org/methods/grouped_notifications/#get-grouped"""
@@ -2041,7 +2056,7 @@ def grouped_notifications_list(user):
 
 
 @app.get('/api/v2/search', provide_automatic_options=False)
-@auth()
+@auth('read:search')
 @cache_global
 def search(user):
     resp = {

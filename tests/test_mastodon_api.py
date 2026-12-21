@@ -70,16 +70,16 @@ class MastodonApiTest(TestCase):
                                        'preferredUsername': 'alice',
                                    })
 
-    def token(self, user=None):
+    def token(self, user=None, scope='read write'):
         return mastodon_oauth.encode_jwt({
             'typ': mastodon_oauth.TOKEN_TYP,
             'user_key': (user or self.user).key.urlsafe().decode(),
             'client_id_hash': 'test',
-            'scope': '',
+            'scope': scope,
         })
 
-    def request(self, path, method=None, user=None, **kwargs):
-        auth_header = {'Authorization': f'Bearer {self.token(user)}'}
+    def request(self, path, method=None, user=None, scope='read write', **kwargs):
+        auth_header = {'Authorization': f'Bearer {self.token(user, scope=scope)}'}
         return self.client.open(path, headers=auth_header, method=method, **kwargs)
 
     def get(self, path, **kwargs):
@@ -195,6 +195,62 @@ class MastodonApiTest(TestCase):
         resp = self.client.get('/api/v1/accounts/verify_credentials',
                                headers={'Authorization': f'Bearer {bad_token}'})
         self.assertEqual(401, resp.status_code)
+
+    def test_auth_scopes(self):
+        for method, path, scope, expected in (
+                ('GET', '/api/v1/preferences', 'read', 200),
+                ('GET', '/api/v1/preferences', 'read:accounts', 200),
+                ('GET', '/api/v1/preferences', 'write read:accounts', 200),
+                ('GET', '/api/v1/preferences', 'read:statuses', 403),
+                ('GET', '/api/v1/preferences', 'write', 403),
+                ('GET', '/api/v1/preferences', 'profile', 403),
+                ('GET', '/api/v1/preferences', '', 403),
+                ('GET', '/api/v1/accounts/verify_credentials', 'profile', 200),
+                ('GET', '/api/v1/accounts/verify_credentials', 'read', 200),
+                ('GET', '/api/v1/accounts/verify_credentials', 'read:accounts', 200),
+                ('GET', '/api/v1/accounts/verify_credentials', 'read:statuses', 403),
+                ('GET', '/api/v1/blocks', 'follow', 200),
+                ('POST', '/api/v1/statuses', 'read', 403),
+                # these get past auth, then 501 because we can't write as Fake users
+                ('POST', '/api/v1/statuses', 'write', 501),
+                ('POST', '/api/v1/statuses', 'write:statuses', 501),
+                ('POST', '/api/v1/statuses', 'follow', 403),
+                # scope depends on the verb in the path
+                ('POST', '/api/v1/accounts/x/follow', 'write:follows', 501),
+                ('POST', '/api/v1/accounts/x/follow', 'follow', 501),
+                ('POST', '/api/v1/accounts/x/follow', 'write:blocks', 403),
+                ('POST', '/api/v1/accounts/x/block', 'write:blocks', 501),
+                ('POST', '/api/v1/accounts/x/block', 'write:follows', 403),
+                ('POST', '/api/v1/statuses/x/favourite', 'write:favourites', 501),
+                ('POST', '/api/v1/statuses/x/favourite', 'write:statuses', 403),
+                ('POST', '/api/v1/statuses/x/reblog', 'write:statuses', 501),
+                ('POST', '/api/v1/statuses/x/reblog', 'write:favourites', 403),
+        ):
+            with self.subTest(method=method, path=path, scope=scope):
+                resp = self.request(path, method=method, scope=scope)
+                self.assertEqual(expected, resp.status_code, resp.json)
+
+    def test_auth_errors(self):
+        resp = self.get('/api/v1/preferences', scope='write')
+        self.assertEqual(403, resp.status_code)
+        self.assertEqual('application/json', resp.mimetype)
+        self.assertEqual({
+            'error': 'insufficient_scope',
+            'error_description': 'The request requires higher privileges than provided by the access token.',
+        }, resp.json)
+
+        resp = self.client.get('/api/v1/preferences')
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual('application/json', resp.mimetype)
+        self.assertEqual('missing_authorization', resp.json['error'])
+
+        resp = self.client.get('/api/v1/preferences',
+                               headers={'Authorization': 'Bearer bad'})
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'invalid_token',
+            'error_description': 'The access token provided is expired, revoked, malformed, or invalid for other reasons.',
+        }, resp.json)
 
     def test_user_not_bridged_to_activitypub(self):
         user = self.make_user('fake:bob', cls=Fake)

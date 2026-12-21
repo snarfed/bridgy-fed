@@ -43,6 +43,72 @@ CODE_TYP = 'mastodon-oauth-code'
 OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob'
 BAD_REDIRECT_SCHEMES = ('javascript', 'data', 'file', 'vbscript')
 
+# Maps scope to English description. Mastodon's scopes, minus admin:*, push, and
+# collections, which we don't support.
+# https://github.com/mastodon/mastodon/blob/0b0cdd7a77639b30766b19976a6b9fd3277db6bb/config/initializers/doorkeeper.rb#L72-L119
+# https://docs.joinmastodon.org/api/oauth-scopes/
+SCOPES = {
+    'follow': 'See and change who you follow, block, and mute',
+    'profile': 'Know which account is yours',
+    'read': "Read all of your account's data",
+    'read:accounts': 'Look up accounts',
+    'read:blocks': 'See who you block',
+    'read:bookmarks': 'See your bookmarks',
+    'read:favourites': 'See your likes',
+    'read:filters': 'See your filters',
+    'read:follows': 'See who you follow',
+    'read:lists': 'See your lists',
+    'read:mutes': 'See who you mute',
+    'read:notifications': 'See your notifications',
+    'read:search': 'Search as you',
+    'read:statuses': 'Read posts and timelines',
+    'write': "Change all of your account's data, including posting as you",
+    'write:accounts': 'Edit your profile',
+    'write:blocks': 'Block and unblock accounts',
+    'write:bookmarks': 'Add and remove bookmarks',
+    'write:conversations': 'Mute and delete conversations',
+    'write:favourites': 'Like and unlike posts',
+    'write:filters': 'Create, edit, and delete filters',
+    'write:follows': 'Follow and unfollow accounts',
+    'write:lists': 'Create, edit, and delete lists',
+    'write:media': 'Upload media',
+    'write:mutes': 'Mute and unmute accounts and conversations',
+    'write:notifications': 'Clear your notifications',
+    'write:reports': 'Report accounts and posts',
+    'write:statuses': 'Create, edit, delete, and repost posts',
+}
+# Mastodon defaults to this when a client doesn't ask for any
+DEFAULT_SCOPE = 'read'
+# https://docs.joinmastodon.org/api/oauth-scopes/#granular-scopes
+FOLLOW_SCOPES = (
+    'read:blocks',
+    'read:follows',
+    'read:mutes',
+    'write:blocks',
+    'write:follows',
+    'write:mutes',
+)
+
+
+def covering_scopes(scope):
+    """Returns the scopes that each grant everything a given scope does.
+
+    For example, ``read:follows`` is covered by itself, ``read``, and ``follow``.
+
+    Args:
+      scope (str)
+
+    Returns:
+      set of str: includes ``scope`` itself
+    """
+    scopes = {scope, scope.split(':')[0]}
+    if scope in FOLLOW_SCOPES:
+        scopes.add('follow')
+    elif scope == 'profile':
+        scopes.update(('read', 'read:accounts'))
+
+    return scopes
+
 
 def client_secret_for(client_id):
     return hmac.new(models.ENCRYPTED_PROPERTY_KEYS_BYTES[0], client_id.encode(),
@@ -59,6 +125,13 @@ class Client(ClientMixin):
         self.client_metadata = {**payload, 'client_uri': payload.get('website')}
         self.redirect_uris = payload['redirect_uris']
 
+        # clients registered before we started including this don't have explicit
+        # scopes. they can request any scope we support
+        if (scopes := payload.get('scopes')) is not None:
+            self.scopes = scopes.split()
+        else:
+            self.scopes = list(SCOPES.keys())
+
     def get_client_id(self):
         return self.client_id
 
@@ -66,7 +139,19 @@ class Client(ClientMixin):
         return self.redirect_uris[0]
 
     def get_allowed_scope(self, scope):
-        return scope or ''
+        """Drops scopes that we don't support or the client didn't register.
+
+        Returns None, which authlib converts to ``invalid_scope``, if there are none
+        left.
+        """
+        requested = (scope or DEFAULT_SCOPE).split()
+        allowed = [s for s in requested
+                   if s in SCOPES and covering_scopes(s) & set(self.scopes)]
+        if dropped := set(requested) - set(allowed):
+            logger.info(f'Not granting scopes: {dropped}')
+
+        if allowed:
+            return ' '.join(allowed)
 
     def check_redirect_uri(self, redirect_uri):
         return redirect_uri in self.redirect_uris
@@ -187,6 +272,13 @@ class Proxy(oauth_server.Proxy):
     # you can't log in with a fediverse account to use a fediverse account
     HIDE_LOGINS = ('mastodon', 'pixelfed')
 
+    @classmethod
+    def describe_scopes(cls, scope):
+        scopes = scope.split()
+        # skip redundant scopes, eg read:accounts if we're also granting read
+        return [SCOPES[s] for s in scopes
+                if not (covering_scopes(s) - {s}) & set(scopes)]
+
 
 def metadata():
     """Returns our authorization server metadata document.
@@ -205,7 +297,7 @@ def metadata():
             'client_secret_post',
         ],
         'code_challenge_methods_supported': ['S256', 'plain'],
-        'scopes_supported': [],
+        'scopes_supported': list(SCOPES),
     })
     metadata.validate()
     return metadata
@@ -233,12 +325,18 @@ def create_app():
         if urlparse(uri).scheme in BAD_REDIRECT_SCHEMES:
             error(f'redirect_uri {uri} has an unsupported scheme', status=400)
 
+    scopes = params.get('scopes') or DEFAULT_SCOPE
+    if not isinstance(scopes, str):
+        error('scopes must be a string', status=400)
+    scopes = [s for s in scopes.split() if s in SCOPES]
+
     website = params.get('website') or ''
     client_id = encode_jwt({
         'typ': CLIENT_TYP,
         'client_name': client_name,
         'website': website,
         'redirect_uris': redirect_uris,
+        'scopes': ' '.join(scopes),
     })
     return {
         'id': hash_client_id(client_id)[:16],
@@ -246,6 +344,7 @@ def create_app():
         'website': website,
         'redirect_uri': '\n'.join(redirect_uris),
         'redirect_uris': redirect_uris,
+        'scopes': scopes,
         'client_id': client_id,
         'client_secret': client_secret_for(client_id),
         'vapid_key': '',
