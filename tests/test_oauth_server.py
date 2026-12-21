@@ -8,6 +8,7 @@ import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from flask import get_flashed_messages
 from granary.bluesky import Bluesky
 from granary.mastodon import Mastodon
 from granary.micropub import Micropub
@@ -93,6 +94,11 @@ class ProxyTest(TestCase):
             'state': ['xyz'],
         }, parse_qs(urlparse(resp.headers['Location']).query))
 
+    def assert_redirected_home(self, resp, message):
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('/', resp.headers['Location'])
+        self.assertEqual([message], get_flashed_messages())
+
     def test_consent_requires_session_login(self):
         """Otherwise anyone could POST someone else's user_key and get a token."""
         resp = self.consent(user_key=self.user.key.urlsafe().decode())
@@ -112,7 +118,7 @@ class ProxyTest(TestCase):
         bob = self.make_user('bob.com', cls=Web, enabled_protocols=['activitypub'])
         self.log_in(me='https://bob.com')
         resp = self.consent(user_key=bob.key.urlsafe().decode())
-        self.assert_denied(resp)
+        self.assert_redirected_home(resp, 'OAuth login is limited to beta testers for now.')
 
     def test_user_not_bridged_denied(self):
         self.user.manual_opt_out = True
@@ -121,7 +127,7 @@ class ProxyTest(TestCase):
 
         self.log_in()
         resp = self.consent(user_key=self.user.key.urlsafe().decode())
-        self.assert_denied(resp)
+        self.assert_redirected_home(resp, "alice.com isn&#39;t bridged to the fediverse yet.")
 
     def test_same_protocol_user_denied(self):
         """Fediverse users can't use our fediverse API, and so on."""
@@ -137,7 +143,7 @@ class ProxyTest(TestCase):
             sess['oauth-dropins.logins'] = [('MastodonAuth', '@alice@mas.to')]
 
         resp = self.consent(user_key=user.key.urlsafe().decode())
-        self.assert_denied(resp)
+        self.assert_redirected_home(resp, '@alice@mas.to is already on the fediverse. Log in with an account from another network instead.')
 
     #
     # JwtAuthorizationCodeGrant: the code is a self-contained JWT

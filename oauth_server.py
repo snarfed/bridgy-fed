@@ -354,6 +354,9 @@ class Proxy:
     def grant_or_deny(cls, grant_user, state):
         """Finishes, or denies, the authorization request captured in ``state``.
 
+        If :meth:`check_user` rejects ``grant_user``, redirects to the home page,
+        which shows the flashed reason, instead of back to the client.
+
         Args:
           grant_user (models.User): the resolved Bridgy Fed user, or None to deny
           state (str): the original authorize request's query string
@@ -366,8 +369,9 @@ class Proxy:
             # into the parameters the client actually pushed, which is what
             # check_user needs to see
             grant = cls.SERVER.get_authorization_grant(req)
-            if grant_user:
-                grant_user = cls.check_user(grant_user, req.payload.data)
+            if grant_user and not cls.check_user(grant_user, req.payload.data):
+                logger.info(f'check_user rejected {grant_user.key}, redirecting home')
+                return redirect('/')
 
             resp = cls.SERVER.create_authorization_response(
                 request=req, grant_user=grant_user, grant=grant)

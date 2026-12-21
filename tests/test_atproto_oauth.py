@@ -10,6 +10,7 @@ import arroba.server
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from authlib.oauth2.rfc9449.validator import hash_access_token
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from flask import get_flashed_messages
 from joserfc import jwt as joserfc_jwt
 from joserfc.jwk import ECKey, RSAKey
 from oauth_dropins.bluesky import BlueskyAuth
@@ -847,8 +848,8 @@ app.example
             'user_key': user.key.urlsafe().decode(),
         })
         self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
-        params = parse_qs(urlparse(resp.headers['Location']).query)
-        self.assertEqual(['access_denied'], params['error'])
+        self.assertEqual('/', resp.headers['Location'])
+        self.assertEqual(['did:plc:bob is already on the Atmosphere (Bluesky). Log in with an account from another network instead.'], get_flashed_messages())
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -869,8 +870,8 @@ app.example
         request_uri = self.par(login_hint='did:plc:someone-else').json['request_uri']
         resp = self.login(request_uri)
         self.assertEqual(302, resp.status_code)
-        params = parse_qs(urlparse(resp.headers['Location']).query)
-        self.assertEqual(['access_denied'], params['error'])
+        self.assertEqual('/', resp.headers['Location'])
+        self.assertEqual(['This app asked you to log in as did:plc:someone-else.'], get_flashed_messages())
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
