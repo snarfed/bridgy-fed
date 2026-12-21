@@ -312,6 +312,8 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 
 **INF-2:** Internal only.
 
+**INF-7:** Internal only.
+
 
 ### 2.12 Organizational
 
