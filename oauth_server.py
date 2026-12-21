@@ -339,6 +339,11 @@ class Proxy:
             flash('OAuth login is limited to beta testers for now.')
             return None
 
+        # we bridge other protocols into PROTO, not PROTO into itself
+        if isinstance(user, cls.PROTO):
+            flash(f"{user.handle_or_id()} is already on {cls.PROTO.PHRASE}. Log in with an account from another network instead.")
+            return None
+
         if not user.is_enabled(cls.PROTO):
             flash(f"{user.handle_or_id()} isn't bridged to {cls.PROTO.PHRASE} yet.")
             return None
@@ -400,7 +405,8 @@ class Proxy:
         # only offer accounts that check_user will actually accept
         keys = [key for l in pages.get_logins()
                 if (key := pages.login_to_user_key(l))]
-        logins = [l for l in ndb.get_multi(keys) if l and l.is_enabled(cls.PROTO)]
+        logins = [l for l in ndb.get_multi(keys)
+                  if l and not isinstance(l, cls.PROTO) and l.is_enabled(cls.PROTO)]
 
         client = grant.client
         client_id = client.get_client_id()

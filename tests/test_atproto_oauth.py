@@ -12,12 +12,14 @@ from authlib.oauth2.rfc9449.validator import hash_access_token
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from joserfc import jwt as joserfc_jwt
 from joserfc.jwk import ECKey, RSAKey
+from oauth_dropins.bluesky import BlueskyAuth
 from webutil import util
 from webutil.testutil import requests_response
 from webutil.util import json_dumps
 from werkzeug.exceptions import HTTPException
 
 from .testutil import ATPROTO_KEY, OAUTH_ES256_KEY, TestCase
+from atproto import ATProto
 import atproto_oauth
 import common
 from flask_app import app
@@ -98,7 +100,7 @@ def dpop_proof(method, url, nonce=None, key=OAUTH_ES256_KEY, alg='ES256', **clai
     }, key, algorithms=[alg])
 
 
-@patch.object(common, 'BETA_USER_IDS', ('alice.com',))
+@patch.object(common, 'BETA_USER_IDS', ('alice.com', 'did:plc:bob'))
 class ATProtoOAuthTest(TestCase):
 
     def setUp(self):
@@ -825,6 +827,28 @@ app.example
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('invalid_client', resp.json['error'])
         self.assertIn(JWKS_URI, resp.json['error_description'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_same_protocol_user_denied(self, _):
+        """Bluesky users can't use our ATProto API."""
+        user = self.make_user('did:plc:bob', cls=ATProto)
+        BlueskyAuth(id='did:plc:bob', user_json=json_dumps({
+            'did': 'did:plc:bob',
+            'handle': 'bob.example',
+        })).put()
+        with self.client.session_transaction(base_url='https://fed.brid.gy/') as sess:
+            sess['oauth-dropins.logins'] = [('BlueskyAuth', 'did:plc:bob')]
+
+        request_uri = self.par().json['request_uri']
+        resp = self.client.post('/oauth/atproto/authorize',
+                                base_url='https://fed.brid.gy/', data={
+            'state': urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri}),
+            'user_key': user.key.urlsafe().decode(),
+        })
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        params = parse_qs(urlparse(resp.headers['Location']).query)
+        self.assertEqual(['access_denied'], params['error'])
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))

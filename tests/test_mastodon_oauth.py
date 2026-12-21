@@ -9,8 +9,10 @@ from oauth_dropins.mastodon import MastodonApp, MastodonAuth
 from webutil import util
 import webutil.models
 from webutil.testutil import requests_response
+from webutil.util import json_dumps
 
 from . import testutil
+from activitypub import ActivityPub
 import common
 import mastodon_oauth
 import oauth_server
@@ -222,6 +224,24 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         self.assertIn('My App', body)
         self.assertIn('alice.com', body)
         self.assertIn('placeholder="example.com"', body)
+
+    def test_authorize_hides_same_protocol_logins(self):
+        user = self.make_user('https://mas.to/users/alice', cls=ActivityPub)
+        MastodonAuth(id='@alice@mas.to', access_token_str='towkin',
+                     app=MastodonApp(instance='https://mas.to/', data='{}').put(),
+                     user_json=json_dumps({
+                         'id': '123',
+                         'uri': 'https://mas.to/users/alice',
+                     })).put()
+        app = self.register_app()
+        with self.client.session_transaction(base_url=BASE_URL) as sess:
+            sess['oauth-dropins.logins'] = [('MastodonAuth', '@alice@mas.to')]
+
+        resp = self.client.get(
+            f"/oauth/authorize?{self.authorize_query(app['client_id'])}",
+            base_url=BASE_URL)
+        self.assertEqual(200, resp.status_code)
+        self.assertNotIn('name="user_key"', resp.get_data(as_text=True))
 
     def test_authorize_no_session_login(self):
         """No existing session: just the fresh login forms, no chooser."""

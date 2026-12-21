@@ -50,7 +50,7 @@ DID_DOC = {
 }
 
 
-@patch.object(common, 'BETA_USER_IDS', ('alice.com',))
+@patch.object(common, 'BETA_USER_IDS', ('alice.com', 'https://mas.to/users/alice'))
 class ProxyTest(TestCase):
 
     def setUp(self):
@@ -121,6 +121,22 @@ class ProxyTest(TestCase):
 
         self.log_in()
         resp = self.consent(user_key=self.user.key.urlsafe().decode())
+        self.assert_denied(resp)
+
+    def test_same_protocol_user_denied(self):
+        """Fediverse users can't use our fediverse API, and so on."""
+        user = self.make_user('https://mas.to/users/alice', cls=ActivityPub,
+                              webfinger_addr='@alice@mas.to')
+        MastodonAuth(id='@alice@mas.to', access_token_str='towkin',
+                     app=MastodonApp(instance='https://mas.to/', data='{}').put(),
+                     user_json=json_dumps({
+                         'id': '123',
+                         'uri': 'https://mas.to/users/alice',
+                     })).put()
+        with self.client.session_transaction(base_url=BASE_URL) as sess:
+            sess['oauth-dropins.logins'] = [('MastodonAuth', '@alice@mas.to')]
+
+        resp = self.consent(user_key=user.key.urlsafe().decode())
         self.assert_denied(resp)
 
     #
