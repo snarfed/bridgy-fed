@@ -143,6 +143,8 @@ gcloud compute backend-services add-backend frontend-admin --global --network-en
 # use web console instead of gcloud since the web console handles the OAuth
 # client id and secret automatically
 
+# if you recreate frontend-admin, update IAP_AUDIENCE in admin.py with its new id
+
 
 # Validate and import url-map.yaml
 
@@ -201,7 +203,7 @@ gcloud dns --project=brid-gy record-sets delete --zone brid-gy x.brid.gy --type 
 gcloud dns --project=brid-gy record-sets create x.brid.gy. --type=CNAME --zone=brid-gy --rrdatas=ghs.googlehosted.com. --ttl=10800
 ```
 
-...and to move it back to Cloud Run ([check first that CR has a domain mapping for it!](https://console.cloud.google.com/run/detail/us-central1/frontend/networking?project=bridgy-federated)):
+...and to move it back to Cloud Run ([check first that CR has a domain mapping for it!](https://console.cloud.google.com/run/detail/us-central1/frontend/networking?project=bridgy-federated)). Don't do this for `fed.brid.gy`! It would skip the load balancer and IAP, so `admin.iap_auth` would reject all requests to the IAP-protected `/admin/*` pages, since they wouldn't have IAP's signed JWT header.
 
 ```sh
 gcloud dns --project=brid-gy record-sets delete --zone=brid-gy x.brid.gy. --type=CNAME

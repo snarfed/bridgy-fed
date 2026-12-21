@@ -1,11 +1,15 @@
 """Admin pages and endpoints: admin UI, hub status, memcache API, etc."""
 from datetime import datetime
+import functools
 import logging
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
 from google.cloud import ndb
 from google.cloud.ndb import Key
+from google.oauth2 import id_token
 
 import arroba.server
 import common
@@ -28,6 +32,7 @@ import memcache
 import models
 from models import Object, PROTOCOLS, User
 from webutil import flask_util, logs, util
+from webutil.appengine_info import LOCAL_SERVER
 from webutil.flask_util import canonicalize_request_domain, flash
 
 from activitypub import ActivityPub, FEDI_URL_RE
@@ -46,7 +51,54 @@ BLOCKLISTS = {
     )
 }
 
+# frontend-admin backend service on the load balancer
+# https://docs.cloud.google.com/iap/docs/signed-headers-howto
+IAP_AUDIENCE = '/projects/664405099227/global/backendServices/3379407952300978132'
+IAP_CERTS_URL = 'https://www.gstatic.com/iap/verify/public_key'
+IAP_ISSUER = 'https://cloud.google.com/iap'
+
 logger = logging.getLogger(__name__)
+
+
+def iap_auth(fn):
+    """Flask decorator that checks the request's IAP JWT.
+
+    Checks the ``X-Goog-IAP-JWT-Assertion`` header. Based on
+    https://docs.cloud.google.com/iap/docs/signed-headers-howto#retrieving_the_user_identity
+
+    Ignored if ``LOCAL_SERVER`` is True.
+
+    Must be used *below* :meth:`flask.Flask.route`, eg:
+
+        @app.route('/path')
+        @iap_auth
+        def handler():
+            ...
+    """
+    @functools.wraps(fn)
+    def decorated(*args, **kwargs):
+        if LOCAL_SERVER:
+            return fn(*args, **kwargs)
+
+        if not (token := request.headers.get('X-Goog-IAP-JWT-Assertion')):
+            flask_util.error('no IAP JWT', status=401)
+
+        try:
+            # https://google-auth.readthedocs.io/en/latest/reference/google.oauth2.id_token.html
+            jwt = id_token.verify_token(token, Request(session=util.session),
+                                        audience=IAP_AUDIENCE,
+                                        certs_url=IAP_CERTS_URL,
+                                        clock_skew_in_seconds=30)
+        except (ValueError, GoogleAuthError) as e:
+            flask_util.error(f'invalid IAP JWT: {e}', status=401)
+
+        if jwt.get('iss') != IAP_ISSUER:
+            flask_util.error(f"invalid IAP JWT issuer {jwt.get('iss')}", status=401)
+
+        logger.info(f"IAP authed as {jwt.get('email')} {jwt.get('sub')}")
+        return fn(*args, **kwargs)
+
+    return decorated
 
 
 #
@@ -76,6 +128,7 @@ def format_properties(entity):
 
 
 @app.get('/admin/')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_home():
     for reloader in BLOCKLISTS.values():
@@ -84,6 +137,7 @@ def admin_home():
 
 
 @app.post('/admin/blocklist')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def save_blocklist():
     """
@@ -100,6 +154,7 @@ def save_blocklist():
 
 
 @app.get('/admin/user')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_user_search():
     """
@@ -155,6 +210,7 @@ def admin_user_search():
 
 
 @app.get('/admin/user/<key>')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_user(key):
     try:
@@ -171,6 +227,7 @@ def admin_user(key):
 
 
 @app.post('/admin/object')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_object_lookup():
     """
@@ -189,6 +246,7 @@ def admin_object_lookup():
 
 
 @app.get('/admin/object/<path:id>')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_object(id):
     id = COLLAPSED_SCHEME_RE.sub(r'\1/', id)
@@ -232,6 +290,7 @@ def admin_object(id):
 
 
 @app.post('/admin/receive')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_receive():
     obj_key = Key(urlsafe=request.values['obj_key'])
@@ -242,6 +301,7 @@ def admin_receive():
 
 
 @app.post('/admin/enable')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_enable():
     """
@@ -258,6 +318,7 @@ def admin_enable():
 
 
 @app.post('/admin/disable')
+@iap_auth
 @canonicalize_request_domain(PRIMARY_DOMAIN)
 def admin_disable():
     """

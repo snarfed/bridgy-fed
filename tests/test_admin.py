@@ -1,14 +1,20 @@
 """Unit tests for admin.py."""
-from unittest.mock import patch
+import re
+import time
+from unittest.mock import Mock, patch
 from urllib.parse import quote
 
 import arroba.server
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from google.auth import crypt, jwt
 from google.cloud.ndb import Key
 
 from google.cloud.tasks_v2.types import Task
 from granary.tests.test_farcaster import message, user_data_message
 from webutil.appengine_config import tasks_client
 from webutil import util
+from webutil.testutil import requests_response
 
 from activitypub import ActivityPub
 import admin
@@ -21,7 +27,29 @@ from models import DM, Follower, Object, Target
 from .testutil import Fake, OtherFake, TestCase
 from web import Web
 
+IAP_KEY = ec.generate_private_key(ec.SECP256R1())
+IAP_CERTS = {
+    'kid1': IAP_KEY.public_key().public_bytes(
+        Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode(),
+}
 
+
+def make_iap_jwt(key=IAP_KEY, **claims):
+    now = int(time.time())
+    payload = {
+        'iss': admin.IAP_ISSUER,
+        'aud': admin.IAP_AUDIENCE,
+        'iat': now,
+        'exp': now + 600,
+        'sub': 'accounts.google.com:123',
+        'email': 'alice@example.com',
+        **claims,
+    }
+    return jwt.encode(crypt.ES256Signer(key, key_id='kid1'), payload).decode()
+
+
+@patch.object(util.session, 'send',
+              new=Mock(return_value=requests_response(IAP_CERTS)))
 class AdminTest(TestCase):
     def setUp(self):
         super().setUp()
@@ -30,6 +58,53 @@ class AdminTest(TestCase):
             Object(id=f'internal:{blocklist}-blocklist', raw=[]).put()
         for reloader in admin.BLOCKLISTS.values():
             reloader.loaded_at = None
+        self.client.environ_base['HTTP_X_GOOG_IAP_JWT_ASSERTION'] = make_iap_jwt()
+
+    def assert_iap_401(self, token):
+        if token is None:
+            del self.client.environ_base['HTTP_X_GOOG_IAP_JWT_ASSERTION']
+        else:
+            self.client.environ_base['HTTP_X_GOOG_IAP_JWT_ASSERTION'] = token
+
+        resp = self.client.get('/admin/')
+        self.assertEqual(401, resp.status_code)
+
+    def test_iap_auth_missing_header(self):
+        self.assert_iap_401(None)
+
+    def test_iap_auth_bad_signature(self):
+        self.assert_iap_401(make_iap_jwt(key=ec.generate_private_key(ec.SECP256R1())))
+
+    def test_iap_auth_wrong_audience(self):
+        self.assert_iap_401(make_iap_jwt(aud='/projects/123/global/backendServices/456'))
+
+    def test_iap_auth_wrong_issuer(self):
+        self.assert_iap_401(make_iap_jwt(iss='https://accounts.google.com'))
+
+    def test_iap_auth_expired(self):
+        self.assert_iap_401(make_iap_jwt(iat=int(time.time()) - 1200,
+                                         exp=int(time.time()) - 600))
+
+    # request, not send, since the class decorator's send patch would override it
+    @patch.object(util.session, 'request',
+                  return_value=requests_response('', status=500))
+    def test_iap_auth_certs_fetch_fails(self, _):
+        self.assert_iap_401(make_iap_jwt())
+
+    def test_all_admin_routes_require_auth(self):
+        del self.client.environ_base['HTTP_X_GOOG_IAP_JWT_ASSERTION']
+
+        rules = [r for r in admin.app.url_map.iter_rules()
+                 if r.rule.startswith('/admin/')]
+        self.assertGreater(len(rules), 10)
+
+        for rule in rules:
+            path = re.sub(r'<[^>]+>', 'x', rule.rule)
+            for method in rule.methods - {'HEAD', 'OPTIONS'}:
+                with self.subTest(method=method, path=path):
+                    resp = self.client.open(path, method=method,
+                                            base_url='https://fed.brid.gy')
+                    self.assertEqual(401, resp.status_code)
 
     def test_memcache_evict_key(self):
         self.user.key.get()

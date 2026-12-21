@@ -163,7 +163,7 @@ Web app:
 * **C11: Signed notification tokens.** Notification links and form POST endpoints require a per-user JWT (`common.make_jwt`, `verify_jwt`) bound to the user, the object and the action scope. Those JWTs have a one week expiration. (WEB-6)
 * **C12: HTML escaping and CSP.** Templates use Jinja autoescaping, and HTML we build in Python, including flashed messages, uses `markupsafe.Markup`, which escapes interpolated values. Our Content-Security-Policy only allows scripts from our own origin, with no inline scripts or `eval`, and we never serve user-controlled content as scripts: media is redirect-only, and responses are `nosniff`. (WEB-1)
 * **C13: No open redirects.** Redirect endpoints only redirect to bridged users' own domains and a fixed list of hosts. Remote follow only redirects to `http` and `https` subscribe templates from the follower's own instance. (WEB-7)
-* **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts, and only served on `fed.brid.gy`; other hostnames redirect them there. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3), and `router` only serves task and cron handlers. The Cloud Run frontend's default `run.app` URL is disabled. (ADM-*, INF-5)
+* **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts, and only served on `fed.brid.gy`; other hostnames redirect them there. The app also validates IAP's signed JWT header on each request. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3), and `router` only serves task and cron handlers. The Cloud Run frontend's default `run.app` URL is disabled. (ADM-*, INF-5)
 * **C33: OAuth redirects and consent.** Mastodon API app registration rejects bad `redirect_uris` (`mastodon_oauth.create_app`). Client names and URLs are self-asserted, so the consent page also shows the redirect URI's host (`oauth_server.Proxy.authorize_response`). (WEB-4)
 
 Outbound requests and abuse:
@@ -242,8 +242,6 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 
 
 ### 2.5 Admin and internal surfaces
-
-**ADM-1:** Internal only.
 
 **ADM-5: Admin dashboard (H/L, P3)** can enable/disable bridging, trigger receive/send tasks, etc. Currently admin-only via IAP.  
 *Plan:* audit log admin actions with the admin's identity.
@@ -424,6 +422,8 @@ Currently none.
   *Mitigated:* Phishing-resistant (passkey/security key) 2FA (C28), IAP (C14), and audited.
 * **INF-6:** Patreon webhook signature check.  
   *Closed:* Constant-time comparison; HMAC-MD5 is still sound as a MAC (C21).
+* **ADM-1:** `/admin/*` handlers relied on IAP alone, but our protocol subdomains reach Cloud Run directly, skipping the load balancer and IAP.  
+  *Mitigated:* The app validates IAP's signed JWT header on every IAP-protected admin request, and a test checks that every `/admin/*` route rejects unauthenticated requests (C14).
 * **ADM-3:** `/admin/hub` on the hub service has no authentication. It shows firehose subscriber state, including reverse DNS of client IPs.  
   *Accepted:* Intentionally public.
 * **ADM-4:** Internal endpoints reachable directly from outside, skipping the load balancer and IAP.  
