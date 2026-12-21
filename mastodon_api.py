@@ -1440,8 +1440,12 @@ def statuses_create(user, source):
     if not text and not media_ids:
         error('Missing required parameter: status')
 
+    visibility = params.get('visibility') or 'public'
+    if visibility != 'public':
+        error(f'Unsupported visibility {visibility}', status=422)
+
     # make AS1 note object
-    # TODO: poll, sensitive, spoiler_text, visibility, language
+    # TODO: poll, sensitive, spoiler_text, language
     note = {
         'objectType': 'note',
         'author': user.key.id(),

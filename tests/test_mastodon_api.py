@@ -2126,7 +2126,10 @@ class MastodonApiTest(TestCase):
         # back through ActivityPub's fa.brid.gy subdomain
         self.store_object(id='did:plc:user', raw=DID_DOC)
 
-        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hello world'})
+        resp = self.post('/api/v1/statuses', user=user, data={
+            'status': 'hello world',
+            'visibility': 'public',
+        })
         self.assertEqual(200, resp.status_code, resp.json)
         self.assertEqual('hello world', resp.json['content'])
         self.assertEqual(to_account(user), resp.json['account'])
@@ -2363,6 +2366,19 @@ class MastodonApiTest(TestCase):
         user = self.make_atproto_user()
         resp = self.post('/api/v1/statuses', user=user, data={})
         self.assertEqual(400, resp.status_code)
+
+    @patch.object(util.session, 'post')
+    def test_statuses_create_unsupported_visibility(self, mock_post):
+        user = self.make_atproto_user()
+        for visibility in 'unlisted', 'private', 'direct', 'foo':
+            with self.subTest(visibility=visibility):
+                resp = self.post('/api/v1/statuses', user=user, data={
+                    'status': 'hello world',
+                    'visibility': visibility,
+                })
+                self.assertEqual(422, resp.status_code)
+
+        mock_post.assert_not_called()
 
     # createRecord
     @patch.object(util.session, 'post', return_value=requests_response({
