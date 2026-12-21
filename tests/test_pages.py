@@ -1250,6 +1250,18 @@ quoting
 
         self.assertFalse(mastodon_user.key.get().is_donor)
 
+    def test_settings_on_patreon_login_below_min_amount_not_donor(self):
+        mastodon_user, _ = self.make_logged_in_mastodon_user(is_donor=True)
+        patreon = self.make_logged_in_patreon_user(member={
+            'patron_status': 'active_patron',
+            'currently_entitled_amount_cents': 399,
+        })
+
+        resp = self.client.get(f'/settings?auth_entity={patreon.urlsafe().decode()}')
+        self.assertEqual(200, resp.status_code)
+
+        self.assertFalse(mastodon_user.key.get().is_donor)
+
     @patch.object(util.session, 'get')
     def test_settings_on_user_login_with_patreon_sets_is_donor(self, mock_get):
         mock_get.return_value = self.as2_resp({**ACTOR_AS2, 'id': 'http://b.c/a'})

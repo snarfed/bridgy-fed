@@ -14,7 +14,7 @@ from oauth_dropins.patreon import Membership, parse_membership, PatreonAuth
 from requests_oauth2client import BearerToken, OAuth2Client
 from webutil import util
 from webutil.flask_util import cloud_tasks_only, error, flash
-from webutil.util import json_dumps
+from webutil.util import json_dumps, json_loads
 
 from common import FlashErrors
 from flask_app import app
@@ -34,6 +34,31 @@ CREATOR_AUTH_ID = 'creator'
 # https://docs.patreon.com/#webhooks
 WEBHOOK_SECRET = util.read('patreon_webhook_secret')
 
+# Bridgy Plus minimum monthly pledge
+MIN_DONOR_CENTS = 400
+
+
+def is_bridgy_plus_donor(auth):
+    """Returns whether a Patreon account is a paid member at our minimum tier.
+
+    Args:
+      auth (oauth_dropins.patreon.PatreonAuth)
+
+    Returns:
+      bool:
+    """
+    if auth.get_membership() != Membership.PAID:
+        return False
+
+    for included in json_loads(auth.user_json).get('included', []):
+        if (included.get('type') == 'member'
+                and (attrs := included.get('attributes'))
+                and (cents := attrs.get('currently_entitled_amount_cents'))):
+            logger.info(f'Patreon user {auth.key.id()} pledges {cents} cents')
+            return cents >= MIN_DONOR_CENTS
+
+    return False
+
 
 def link(auth, users, overwrite=False):
     """Links users to a Patreon account.
@@ -47,9 +72,8 @@ def link(auth, users, overwrite=False):
       overwrite (bool): whether to relink users that are already linked to a
         different Patreon account
     """
-    membership = auth.get_membership()
-    logger.info(f'Patreon user {auth.key.id()} membership: {membership}')
-    is_donor = membership == Membership.PAID
+    logger.info(f'Patreon user {auth.key.id()} membership: {auth.get_membership()}')
+    is_donor = is_bridgy_plus_donor(auth)
 
     linked = []
     for user in users:
@@ -187,9 +211,8 @@ def update_donor(auth_key, user_keys, attrs):
     if auth.user_json != user_json:
         auth.put()
 
-    membership = auth.get_membership()
-    is_donor = membership == Membership.PAID
-    logger.info(f'Patreon user {auth_key.id()} membership: {membership}')
+    logger.info(f'Patreon user {auth_key.id()} membership: {auth.get_membership()}')
+    is_donor = is_bridgy_plus_donor(auth)
 
     for user in ndb.get_multi(user_keys):
         if user and user.is_donor != is_donor:

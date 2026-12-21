@@ -97,6 +97,8 @@ class PatreonTest(TestCase):
         paid.put()
         free = PatreonAuth(id='222', token_json='{}', user_json='{}')
         free.put()
+        under = PatreonAuth(id='333', token_json='{}', user_json='{}')
+        under.put()
         gone = PatreonAuth(id='444', token_json='{}', user_json='{}')
         gone.put()
 
@@ -105,6 +107,8 @@ class PatreonTest(TestCase):
         bob = self.make_user('other:bob', cls=OtherFake, donor_key=paid.key)
         carol = self.make_user('fake:carol', cls=Fake, donor_key=free.key,
                                is_donor=True)
+        dave = self.make_user('fake:dave', cls=Fake, donor_key=under.key,
+                              is_donor=True)
         eve = self.make_user('fake:eve', cls=Fake, donor_key=gone.key,
                              is_donor=True)
         frank = self.make_user('fake:frank', cls=Fake)
@@ -120,11 +124,13 @@ class PatreonTest(TestCase):
         self.assertTrue(alice.key.get().is_donor)
         self.assertTrue(bob.key.get().is_donor)
         self.assertFalse(carol.key.get().is_donor)
+        self.assertFalse(dave.key.get().is_donor)
         self.assertFalse(eve.key.get().is_donor)
         self.assertIsNone(frank.key.get().is_donor)
 
         self.assertEqual(Membership.PAID, paid.key.get().get_membership())
         self.assertEqual(Membership.FREE, free.key.get().get_membership())
+        self.assertEqual(Membership.PAID, under.key.get().get_membership())
         self.assertIsNone(gone.key.get().get_membership())
 
     @patch.object(util.session, 'get', return_value=requests_response({
@@ -216,27 +222,29 @@ class PatreonTest(TestCase):
 
         paid = {
             'patron_status': 'active_patron',
-            'currently_entitled_amount_cents': 300,
+            'currently_entitled_amount_cents': 400,
         }
-        for event, member, expected in (
-            ('members:pledge:create', paid, Membership.PAID),
+        for event, member, expected, is_donor in (
+            ('members:pledge:create', paid, Membership.PAID, True),
             ('members:update', {'patron_status': 'active_patron',
                                 'currently_entitled_amount_cents': 0},
-             Membership.FREE),
-            ('members:pledge:update', paid, Membership.PAID),
-            ('members:pledge:update', {'patron_status': 'declined_patron',
+             Membership.FREE, False),
+            ('members:pledge:update', paid, Membership.PAID, True),
+            ('members:pledge:update', {'patron_status': 'active_patron',
                                        'currently_entitled_amount_cents': 300},
-             Membership.FORMER),
-            ('members:update', paid, Membership.PAID),
-            ('members:pledge:delete', paid, Membership.FORMER),
-            ('members:update', paid, Membership.PAID),
-            ('members:delete', paid, None),
+             Membership.PAID, False),
+            ('members:pledge:update', {'patron_status': 'declined_patron',
+                                       'currently_entitled_amount_cents': 400},
+             Membership.FORMER, False),
+            ('members:update', paid, Membership.PAID, True),
+            ('members:pledge:delete', paid, Membership.FORMER, False),
+            ('members:update', paid, Membership.PAID, True),
+            ('members:delete', paid, None, False),
         ):
             with self.subTest(event=event, member=member):
                 resp = self.post_webhook(event, member)
                 self.assertEqual(200, resp.status_code)
                 self.assertEqual(expected, patron.key.get().get_membership())
-                is_donor = expected == Membership.PAID
                 self.assertEqual(is_donor, alice.key.get().is_donor)
                 self.assertEqual(is_donor, bob.key.get().is_donor)
                 self.assertTrue(carol.key.get().is_donor)

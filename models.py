@@ -469,7 +469,9 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
     """The Patreon account linked to this user, if any."""
 
     is_donor = ndb.BooleanProperty()
-    """Whether this user's linked Patreon account is a paid member of our campaign.
+    """Whether this user's linked Patreon account is a paid member of our campaign
+    at or above Bridgy Plus's minimum tier, :const:`patreon.MIN_DONOR_CENTS`.
+    Patrons who pledge less than that are *not* donors here.
 
     Set when they link with Patreon, and updated by :func:`patreon.webhook` and
     :func:`patreon.sync`.
