@@ -5,6 +5,7 @@ simplest client registration.
 """
 import logging
 import time
+from unittest import skip
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
