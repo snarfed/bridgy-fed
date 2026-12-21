@@ -892,6 +892,29 @@ app.example
         self.assertNotEqual(refresh_token, resp.json['refresh_token'])
 
     @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    @patch.object(util.session, 'post',
+                  return_value=requests_response('me=https://alice.com'))
+    def test_refresh_token_lapsed_donor(self, *_):
+        self.user.is_donor = True
+        self.user.put()
+
+        # context manager because the class's BETA_USER_IDS patch would override
+        # a method decorator
+        with patch.object(common, 'BETA_USER_IDS', ()):
+            resp = self.login(self.par().json['request_uri'])
+            code = parse_qs(urlparse(resp.headers['Location']).query)['code'][0]
+            refresh_token = self.token(code=code).json['refresh_token']
+
+            self.user.is_donor = False
+            self.user.put()
+
+            resp = self.token(grant_type='refresh_token', code=None,
+                              refresh_token=refresh_token, scope='atproto')
+            self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+            self.assertEqual('invalid_grant', resp.json['error'])
+
+    @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(GRANULAR_METADATA)))
     @patch.object(util.session, 'post',
                   return_value=requests_response('me=https://alice.com'))

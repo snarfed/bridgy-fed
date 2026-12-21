@@ -56,6 +56,7 @@ DID_DOC = {
 BLOB_CID = 'bafkreienspp4shecijw6syyhcabwei4bquias7zx6hlldbr5ckz55r2evq'
 BLOB_URL = f'https://some.pds/xrpc/com.atproto.sync.getBlob?did=did:plc:user&cid={BLOB_CID}'
 
+@patch.object(common, 'BETA_USER_IDS', ('fake:alice', 'alice.com', 'did:plc:user', 'user.com'))
 class MastodonApiTest(TestCase):
 
     def setUp(self):
@@ -201,6 +202,18 @@ class MastodonApiTest(TestCase):
 
         resp = self.get('/api/v1/accounts/verify_credentials', user=user)
         self.assertEqual(403, resp.status_code, resp.json)
+
+    def test_non_donor_forbidden(self):
+        user = self.make_user('fake:bob', cls=Fake, enabled_protocols=['activitypub'],
+                              is_donor=False)
+        resp = self.get('/api/v1/accounts/verify_credentials', user=user)
+        self.assertEqual(403, resp.status_code, resp.json)
+
+    def test_donor_allowed(self):
+        user = self.make_user('fake:bob', cls=Fake, enabled_protocols=['activitypub'],
+                              is_donor=True)
+        resp = self.get('/api/v1/accounts/verify_credentials', user=user)
+        self.assertEqual(200, resp.status_code, resp.json)
 
     def test_preferences(self):
         resp = self.get('/api/v1/preferences')

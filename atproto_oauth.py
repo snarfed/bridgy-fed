@@ -43,7 +43,7 @@ import oauth_dropins.pixelfed
 import requests
 from webutil import flask_util, models, util
 from webutil.appengine_info import DEBUG, LOCAL_SERVER
-from webutil.flask_util import FlashErrors, flash, get_required_param
+from webutil.flask_util import FlashErrors, get_required_param
 
 import activitypub
 import atproto
@@ -447,7 +447,10 @@ class RefreshTokenGrant(BaseRefreshTokenGrant):
         return Token(payload)
 
     def authenticate_user(self, credential):
-        return credential.user_key.get()
+        user = credential.user_key.get()
+        if user and (reason := Proxy.deny_reason(user)):
+            raise InvalidGrantError(reason)
+        return user
 
     def revoke_old_credential(self, credential):
         """ATProto refresh tokens are single use.
@@ -673,20 +676,18 @@ class Proxy(oauth_server.Proxy):
                 for description in permissions.describe(s)]
 
     @classmethod
-    def check_user(cls, user, params):
-        if not (user := super().check_user(user, params)):
-            return None
+    def deny_reason(cls, user, params=None):
+        if reason := super().deny_reason(user, params):
+            return reason
 
         # "If a login_hint was supplied, the Authorization Server should only
         # allow the user to authenticate with that account."
         # https://atproto.com/specs/oauth#authorization-interface
-        if hint := params.get('login_hint'):
-            if hint.lstrip('@') not in (user.get_copy(ATProto),
-                                        user.handle_as(ATProto)):
-                flash(f'This app asked you to log in as {hint}.')
-                return None
-
-        return user
+        if params and (hint := params.get('login_hint')):
+            copy = user.get_copy(ATProto)
+            if hint.lstrip('@') not in (copy, user.handle_as(ATProto)):
+                logger.info(f'expected {hint} but logged in as {copy}')
+                return f'This app asked you to log in as {hint}.'
 
 
 @app.after_request

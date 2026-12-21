@@ -32,6 +32,7 @@ import common
 from domains import DOMAINS, PRIMARY_DOMAIN
 from flask_app import app
 import ids
+import mastodon_oauth
 from mastodon_oauth import require_oauth
 import memcache
 import models
@@ -159,9 +160,8 @@ def auth(granary_source=False):
                 error('Account not found', status=401)
             logger.info(f'Logged in as {user.key.id()} for {request.url}')
 
-            if not user.is_enabled(ActivityPub):
-                error(f"{user.handle_or_id()} isn't bridged to the fediverse",
-                      status=403)
+            if reason := mastodon_oauth.Proxy.deny_reason(user):
+                error(reason, status=403)
 
             if granary_source:
                 if not (source := oauth_server.granary_source_for(user.key)):

@@ -114,11 +114,20 @@ class ProxyTest(TestCase):
         self.log_in()
         self.assert_denied(self.consent(deny='1'))
 
-    def test_non_beta_user_denied(self):
-        bob = self.make_user('bob.com', cls=Web, enabled_protocols=['activitypub'])
+    def test_non_donor_denied(self):
+        bob = self.make_user('bob.com', cls=Web, enabled_protocols=['activitypub'],
+                             is_donor=False)
         self.log_in(me='https://bob.com')
         resp = self.consent(user_key=bob.key.urlsafe().decode())
-        self.assert_redirected_home(resp, 'OAuth login is limited to beta testers for now.')
+        self.assert_redirected_home(resp, 'Logging into apps requires Bridgy Plus.')
+
+    def test_donor_allowed(self):
+        bob = self.make_user('bob.com', cls=Web, enabled_protocols=['activitypub'],
+                             is_donor=True)
+        self.log_in(me='https://bob.com')
+        resp = self.consent(user_key=bob.key.urlsafe().decode())
+        self.assertEqual(302, resp.status_code)
+        self.assertIn('code', parse_qs(urlparse(resp.headers['Location']).query))
 
     def test_user_not_bridged_denied(self):
         self.user.manual_opt_out = True

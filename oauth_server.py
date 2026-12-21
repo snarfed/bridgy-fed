@@ -323,39 +323,44 @@ class Proxy:
     ON_ERROR_REDIRECT_TO = '/'
 
     @classmethod
-    def check_user(cls, user, params):
-        """Returns ``user`` if they're allowed to log into this server.
+    def deny_reason(cls, user, params=None):
+        """Returns why ``user`` isn't allowed to use this server, if they're not.
 
-        Otherwise flashes why and returns None.
+        The returned string is appropriate to show to the user.
+
+        Checked at login and also afterward, eg on API requests and token
+        refreshes, so that eg lapsed Bridgy Plus members lose access.
 
         Args:
           user (models.User)
-          params (dict): the authorization request's parameters
+          params (dict): the authorization request's parameters, if we're logging in
 
         Returns:
-          models.User or None:
+          str or None: None if they're allowed
         """
-        if user.key.id() not in common.BETA_USER_IDS:
-            flash('OAuth login is limited to beta testers for now.')
-            return None
+        reason = None
+
+        if user.key.id() not in common.BETA_USER_IDS and not user.is_donor:
+            reason = 'Logging into apps requires Bridgy Plus.'
 
         # we bridge other protocols into PROTO, not PROTO into itself
         if isinstance(user, cls.PROTO):
-            flash(f"{user.handle_or_id()} is already on {cls.PROTO.PHRASE}. Log in with an account from another network instead.")
-            return None
+            reason = f"{user.handle_or_id()} is already on {cls.PROTO.PHRASE}. Log in with an account from another network instead."
 
         if not user.is_enabled(cls.PROTO):
-            flash(f"{user.handle_or_id()} isn't bridged to {cls.PROTO.PHRASE} yet.")
-            return None
+            reason = f"{user.handle_or_id()} isn't bridged to {cls.PROTO.PHRASE} yet."
 
-        return user
+        if reason:
+            logger.info(reason)
+
+        return reason
 
     @classmethod
     def grant_or_deny(cls, grant_user, state):
         """Finishes, or denies, the authorization request captured in ``state``.
 
-        If :meth:`check_user` rejects ``grant_user``, redirects to the home page,
-        which shows the flashed reason, instead of back to the client.
+        If :meth:`deny_reason` rejects ``grant_user``, flashes the reason and
+        redirects to the home page, which shows it, instead of back to the client.
 
         Args:
           grant_user (models.User): the resolved Bridgy Fed user, or None to deny
@@ -367,10 +372,10 @@ class Proxy:
         try:
             # get the grant first: it's what resolves a PAR request_uri back
             # into the parameters the client actually pushed, which is what
-            # check_user needs to see
+            # deny_reason needs to see
             grant = cls.SERVER.get_authorization_grant(req)
-            if grant_user and not cls.check_user(grant_user, req.payload.data):
-                logger.info(f'check_user rejected {grant_user.key}, redirecting home')
+            if grant_user and (reason := cls.deny_reason(grant_user, req.payload.data)):
+                flash(reason)
                 return redirect('/')
 
             resp = cls.SERVER.create_authorization_response(
@@ -406,7 +411,7 @@ class Proxy:
             logger.info(err)
             return cls.SERVER.handle_error_response(None, err)
 
-        # only offer accounts that check_user will actually accept
+        # only offer accounts that are bridged. deny_reason checks the rest
         keys = [key for l in pages.get_logins()
                 if (key := pages.login_to_user_key(l))]
         logins = [l for l in ndb.get_multi(keys)
