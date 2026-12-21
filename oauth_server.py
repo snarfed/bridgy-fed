@@ -340,7 +340,8 @@ class Proxy:
         """
         reason = None
 
-        if user.key.id() not in common.BETA_USER_IDS and not user.is_donor:
+        # TODO: uncomment for Login with Bridgy launch
+        if user.key.id() not in common.BETA_USER_IDS:  # and not user.is_donor:
             reason = 'Logging into apps requires Bridgy Plus.'
 
         # we bridge other protocols into PROTO, not PROTO into itself

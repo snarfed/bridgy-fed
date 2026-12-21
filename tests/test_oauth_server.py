@@ -121,6 +121,7 @@ class ProxyTest(TestCase):
         resp = self.consent(user_key=bob.key.urlsafe().decode())
         self.assert_redirected_home(resp, 'Logging into apps requires Bridgy Plus.')
 
+    @skip  # TODO: remove for Login with Bridgy launch
     def test_donor_allowed(self):
         bob = self.make_user('bob.com', cls=Web, enabled_protocols=['activitypub'],
                              is_donor=True)
