@@ -5132,6 +5132,10 @@ class MastodonApiTest(TestCase):
         self.assertEqual(422, resp.status_code, resp.json)
         mock_post.assert_not_called()
 
+        # werkzeug's test client writes big request bodies to a temp file and
+        # doesn't close it
+        resp.request.environ['wsgi.input'].close()
+
     @patch.object(util.session, 'post', return_value=requests_response({
         'error': 'InvalidRequest',
         'message': 'nope',
