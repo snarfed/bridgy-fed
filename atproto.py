@@ -35,10 +35,13 @@ from arroba.util import (
 from arroba import xrpc_repo, xrpc_sync
 from domain2idna import domain2idna
 from flask import abort, redirect, request
+import google.auth
 from google.cloud import dns
 from google.cloud.dns.resource_record_set import ResourceRecordSet
 from google.cloud import ndb
+import google_auth_httplib2
 import googleapiclient.discovery
+from googleapiclient.http import build_http
 from granary import as1, as2, bluesky
 from granary.bluesky import Bluesky, FROM_AS1_TYPES, to_external_embed
 from granary.source import (
@@ -117,7 +120,9 @@ logger.info(f'Using GCP DNS project {DNS_GCP_PROJECT} zone {DNS_ZONE}')
 # "Cloud DNS API" https://github.com/googleapis/python-dns
 dns_client = dns.Client(project=DNS_GCP_PROJECT)
 # "Discovery API" https://github.com/googleapis/google-api-python-client
-dns_discovery_api = googleapiclient.discovery.build('dns', 'v1')
+dns_credentials, _ = google.auth.default(scopes=dns.Client.SCOPE)
+dns_discovery_api = googleapiclient.discovery.build(
+    'dns', 'v1', credentials=dns_credentials)
 
 
 def init(sequences_cls):
@@ -770,9 +775,13 @@ class ATProto(User, Protocol):
         # https://github.com/googleapis/python-dns/issues/31#issuecomment-1595105412
         # https://cloud.google.com/apis/docs/client-libraries-explained
         # https://googleapis.github.io/google-api-python-client/docs/dyn/dns_v1.resourceRecordSets.html
+        #
+        # use a new HTTP connection each time because httplib2 isn't thread safe and
+        # doesn't recover from stale connections, eg raises BrokenPipeError
+        http = google_auth_httplib2.AuthorizedHttp(dns_credentials, http=build_http())
         resp = dns_discovery_api.resourceRecordSets().list(
             project=DNS_GCP_PROJECT, managedZone=DNS_ZONE, type='TXT', name=name,
-        ).execute()
+        ).execute(http=http, num_retries=2)
         if rrsets := resp.get('rrsets', []):
             for existing in rrsets:
                 logger.info(f'  deleting {existing}')
