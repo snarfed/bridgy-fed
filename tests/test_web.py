@@ -3447,6 +3447,9 @@ Current vs expected:
         mock_create_task.assert_not_called()
 
     def test_enable_web_site_already_bridged(self, mock_get, _):
+        self.user.enabled_protocols = ['atproto', 'activitypub']
+        self.user.put()
+
         mock_get.side_effect = (
             ACTOR_HTML_RESP,
             requests_response(status=404),  # webfinger
@@ -3457,6 +3460,20 @@ Current vs expected:
         self.assert_equals(302, got.status_code)
         self.assert_equals('/web/user.com', got.headers['Location'])
         self.assertEqual(['user.com is already bridged!'], get_flashed_messages())
+
+    def test_enable_web_site_partially_bridged(self, mock_get, _):
+        self.assertEqual(['activitypub'], self.user.enabled_protocols)
+
+        mock_get.side_effect = (
+            ACTOR_HTML_RESP,
+            requests_response(status=404),  # webfinger
+            ACTOR_HTML_RESP,
+        )
+
+        got = self.post('/web-site', data={'url': 'https://user.com/'})
+        self.assert_equals(200, got.status_code)
+        self.assertIn('Do you want to bridge', got.get_data(as_text=True))
+        self.assertEqual([], get_flashed_messages())
 
     def test_enable_web_site_no_feed_or_webmention(self, mock_get, _):
         mock_get.side_effect = [
@@ -3582,6 +3599,7 @@ Current vs expected:
         self.assertEqual(1, Web.query().count())
 
     def test_enable_web_site_opted_out_reloads_ok(self, mock_get, __):
+        self.user.enabled_protocols = ['activitypub', 'atproto']
         self.user.has_redirects = False
         self.user.put()
         self.assertIsNotNone(self.user.status)

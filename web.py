@@ -860,11 +860,17 @@ def enable_web_site():
 
     # only actually bridge once the user has confirmed on confirm_web_site.html
     if not request.values.get('confirm'):
-        if user.enabled_protocols:
+        if {'activitypub', 'atproto'} <= set(user.enabled_protocols):
             flash(f'{domain} is already bridged!')
             return redirect(user.user_page_path())
 
-        return render_template('confirm_web_site.html', user=user)
+        return render_template(
+            'confirm_web_site.html',
+            user=user,
+            PROTOCOLS=PROTOCOLS,
+            Nostr=PROTOCOLS['nostr'],
+            Farcaster=PROTOCOLS['farcaster'],
+        )
 
     for label in 'activitypub', 'atproto':
         proto = PROTOCOLS[label]
