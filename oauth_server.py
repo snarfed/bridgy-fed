@@ -116,14 +116,12 @@ def granary_source_for(user_key):
 
     Uses the user's own credentials from their oauth-dropins auth entity.
 
-    TODO: our bearer tokens never expire, but the underlying login can be
-    revoked or expire. Distinguish that from "never logged in" and return 401.
-
     Args:
       user_key (google.cloud.ndb.key.Key)
 
     Returns:
-      granary.source.Source or None:
+      granary.source.Source or None: None if we don't have a stored login for the
+      user, or if we don't support writes for their protocol
     """
     if user_key.kind() == ATProto._get_kind():
         if auth := BlueskyAuth.get_by_id(user_key.id()):

@@ -3103,6 +3103,22 @@ class MastodonApiTest(TestCase):
             'error_description': 'web request failed: insufficient scope',
         }, resp.json)
 
+    def test_statuses_create_missing_login(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        for user in (
+                self.make_user('did:plc:user', cls=ATProto,
+                               enabled_protocols=['activitypub']),
+                self.make_user('alice.com', cls=Web,
+                               enabled_protocols=['activitypub']),
+        ):
+            with self.subTest(user=user.key.id()):
+                resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+                self.assertEqual(401, resp.status_code)
+                self.assertEqual({
+                    'error': 'unauthorized',
+                    'error_description': f'{user.LABEL} login not found, please log in again',
+                }, resp.json)
+
     def test_statuses_create_non_atproto_user(self):
         resp = self.post('/api/v1/statuses', data={'status': 'hi'})
         self.assertEqual(501, resp.status_code)

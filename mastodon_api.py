@@ -41,6 +41,7 @@ from models import Follower, Object, PROTOCOLS
 import oauth_server
 import protocol
 from ui import UIProtocol
+from web import Web
 import webfinger
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,9 @@ def auth(scope, granary_source=False):
 
             if granary_source:
                 if not (source := oauth_server.granary_source_for(user.key)):
+                    if isinstance(user, (ATProto, Web)):
+                        error(f'{user.LABEL} login not found, please log in again',
+                              status=401)
                     error(f"{user.LABEL} accounts not supported yet", status=501)
                 kwargs['source'] = source
 
