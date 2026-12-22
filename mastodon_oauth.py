@@ -382,6 +382,7 @@ def token():
 
 class ProxyIndieAuthStart(FlashErrors, indieauth.Start):
     ON_ERROR_REDIRECT_TO = '/'
+    DEFAULT_SCOPE = oauth_server.INDIEAUTH_SCOPE
 
 
 class ProxyIndieAuthCallback(Proxy, FlashErrors, indieauth.Callback):

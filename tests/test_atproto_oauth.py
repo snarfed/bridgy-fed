@@ -394,6 +394,22 @@ class ATProtoOAuthTest(TestCase):
             f'/oauth/atproto/authorize/indieauth/finish?code=my_code&state={state}&iss=https://indielogin.com/',
             base_url='https://fed.brid.gy/')
 
+    @patch.object(util.session, 'get', return_value=requests_response(
+        '', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/auth>; rel="authorization_endpoint"',
+        }))
+    def test_indieauth_start_requests_micropub_scopes(self, _):
+        resp = self.client.post('/oauth/atproto/authorize/indieauth/start', data={
+            'me': 'https://alice.com',
+            'state': 'xyz',
+        }, base_url='https://fed.brid.gy/')
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+
+        location = resp.headers['Location']
+        self.assertTrue(location.startswith('https://alice.com/auth?'), location)
+        self.assertEqual(['profile create update delete media'],
+                         parse_qs(urlparse(location).query)['scope'])
+
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
     @patch.object(util.session, 'post',

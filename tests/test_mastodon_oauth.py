@@ -524,6 +524,22 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         }, base_url=BASE_URL)
         self.assertEqual(400, resp.status_code)
 
+    @patch.object(util.session, 'get', return_value=requests_response(
+        '', url='https://alice.com/', headers={
+            'Link': '<https://alice.com/auth>; rel="authorization_endpoint"',
+        }))
+    def test_indieauth_start_requests_micropub_scopes(self, _):
+        resp = self.client.post('/oauth/authorize/indieauth/start', data={
+            'me': 'https://alice.com',
+            'state': 'xyz',
+        }, base_url=BASE_URL)
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+
+        location = resp.headers['Location']
+        self.assertTrue(location.startswith('https://alice.com/auth?'), location)
+        self.assertEqual(['profile create update delete media'],
+                         parse_qs(urlparse(location).query)['scope'])
+
     def test_proxy_start_routes_registered(self):
         for path in (
                 '/oauth/authorize/atproto/start',

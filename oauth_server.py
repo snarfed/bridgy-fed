@@ -53,6 +53,12 @@ logger = logging.getLogger(__name__)
 
 JWT_ALG = 'HS256'
 
+# https://micropub.spec.indieweb.org/#scope
+# https://indieauth.spec.indieweb.org/#requesting-profile-information
+# media isn't in either spec, only here:
+# https://indieweb.org/scope#Micropub_Scopes
+INDIEAUTH_SCOPE = 'profile create update delete media'
+
 
 def log_request_response(fn):
     """Logs the full request and response for this view."""
