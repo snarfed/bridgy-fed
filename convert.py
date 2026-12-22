@@ -60,7 +60,7 @@ def convert(to, _, from_=None):
 
     to_proto = PROTOCOLS.get(to)
     if not to_proto:
-        error('Unknown protocol {to}', status=404)
+        error(f'Unknown protocol {to}', status=404)
 
     # don't use urllib.parse.urlencode(request.args) because that doesn't
     # guarantee us the same query param string as in the original URL, and we
