@@ -10,6 +10,7 @@ from flask import request
 from google.cloud import ndb
 from granary import as1, as2, bluesky
 from granary.mastodon import decode_id, encode_id, from_as1
+from lexrpc.client import TOKEN_ERRORS
 from requests import RequestException
 from requests_oauth2client.exceptions import InvalidGrant
 from webutil.appengine_info import DEBUG, LOCAL_SERVER
@@ -151,6 +152,10 @@ def auth(scope, granary_source=False):
 
     Passes the resolved user to the wrapped view function as a ``user`` kwarg.
 
+    Also converts failed upstream HTTP requests to JSON errors via
+    :func:`json_error`. If ``granary_source`` is set, eg for requests to the user's
+    PDS or Micropub endpoint, passes through the status code. Otherwise, returns 502.
+
     Args:
       * scope (str or dict): granular OAuth scope that the token must have, or have
         a broader scope that covers it. For endpoints with a ``verb`` URL
@@ -181,6 +186,16 @@ def auth(scope, granary_source=False):
                 return fn(*args, user=user, **kwargs)
             except InvalidGrant as e:
                 error(f'{user.LABEL} login expired or revoked: {e}', status=401)
+            except RequestException as e:
+                code, body = util.interpret_http_exception(e)
+                if not granary_source:
+                    # not from the user's own server, so don't pass through eg 401,
+                    # which could make clients log the user out
+                    error(f'Upstream request failed: {body or e}', status=502)
+                # PDSes return 400 for some auth failures, eg expired tokens
+                if code == '400' and any(f'"{err}"' in body for err in TOKEN_ERRORS):
+                    code = '401'
+                error(f'{user.LABEL} request failed: {body or e}', status=code or 502)
 
         return wrapper
 

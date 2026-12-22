@@ -3045,6 +3045,64 @@ class MastodonApiTest(TestCase):
         self.assertEqual(404, resp.status_code)
         mock_post.assert_not_called()
 
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'error': 'AuthMissing',
+        'message': 'nope',
+    }, status=401))
+    def test_statuses_create_pds_unauthorized(self, _):
+        user = self.make_atproto_user()
+        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'unauthorized',
+            'error_description': 'atproto request failed: {\n  "error": "AuthMissing",\n  "message": "nope"\n}',
+        }, resp.json)
+
+    # createRecord, refreshSession
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'error': 'ExpiredToken',
+        'message': 'Token has expired',
+    }, status=400))
+    def test_statuses_create_pds_expired_token(self, mock_post):
+        user = self.make_atproto_user()
+        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+        self.assertEqual(401, resp.status_code)
+        self.assertEqual({
+            'error': 'unauthorized',
+            'error_description': 'atproto request failed: {\n  "error": "ExpiredToken",\n  "message": "Token has expired"\n}',
+        }, resp.json)
+        self.assertEqual('https://some.pds/xrpc/com.atproto.server.refreshSession',
+                         mock_post.call_args.args[0])
+
+    @patch.object(util.session, 'post', side_effect=requests.ConnectionError('nope'))
+    def test_statuses_create_pds_connection_error(self, _):
+        user = self.make_atproto_user()
+        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+        self.assertEqual(504, resp.status_code)
+        self.assertEqual({
+            'error': 'gateway_timeout',
+            'error_description': 'atproto request failed: nope',
+        }, resp.json)
+
+    @patch.object(util, 'requests_get', return_value=requests_response(
+        '', url='https://alice.com/',
+        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
+    ))
+    # Micropub create
+    @patch.object(util.session, 'post', return_value=requests_response(
+        'insufficient scope', status=403))
+    def test_statuses_create_web_user_forbidden(self, _, __):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+        self.assertEqual(403, resp.status_code)
+        self.assertEqual({
+            'error': 'forbidden',
+            'error_description': 'web request failed: insufficient scope',
+        }, resp.json)
+
     def test_statuses_create_non_atproto_user(self):
         resp = self.post('/api/v1/statuses', data={'status': 'hi'})
         self.assertEqual(501, resp.status_code)
@@ -4532,6 +4590,16 @@ class MastodonApiTest(TestCase):
             'statuses_count', 'url'])
         self.assertEqual(['https://mas.to/users/foo'],
                          [u.key.id() for u in ActivityPub.query()])
+
+    @patch.object(ActivityPub, 'load', side_effect=requests.HTTPError(
+        response=requests_response('nope', status=401)))
+    def test_search_status_resolve_unauthorized(self, _):
+        resp = self.get('/api/v2/search?type=statuses&resolve=true&q=https://mas.to/post')
+        self.assertEqual(502, resp.status_code)
+        self.assertEqual({
+            'error': 'bad_gateway',
+            'error_description': 'Upstream request failed: nope',
+        }, resp.json)
 
     def test_search_status(self):
         obj = self.store_object(id='fake:post', our_as1={
