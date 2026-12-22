@@ -16,6 +16,7 @@ from granary.farcaster import (
     FARCASTER_URI_RE,
     from_as1,
     hash_and_sign,
+    MAX_BIO_LENGTH_BYTES,
     WEB_RESOURCE_URL_RE,
     WEB_URL_RE,
     web_url_to_farcaster_uri,
@@ -73,6 +74,7 @@ class Farcaster(User, Protocol):
     )
     SUPPORTS_DMS = False
     HTML_PROFILES = False
+    MAX_BIO_LENGTH_BYTES = MAX_BIO_LENGTH_BYTES
 
     @classmethod
     def client(cls):

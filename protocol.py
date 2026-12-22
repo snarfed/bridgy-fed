@@ -8,6 +8,7 @@ import re
 from threading import Lock
 from urllib.parse import urljoin, urlparse
 
+import brevity
 from cachetools import cached, LRUCache
 from cachetools.keys import hashkey
 from flask import request
@@ -156,6 +157,10 @@ class Protocol:
     'bool: whether to store followers on this protocol in :attr:`Object.feed`.'
     HTML_PROFILES = False
     'bool: whether this protocol supports HTML in profile descriptions. If False, profile descriptions should be plain text.'
+    MAX_BIO_LENGTH = None
+    'int: maximum profile description length, in characters. Only used if ``HTML_PROFILES`` is False. None for no limit.'
+    MAX_BIO_LENGTH_BYTES = None
+    'int: maximum profile description length, in UTF-8 encoded bytes. Only used if ``HTML_PROFILES`` is False. None for no limit.'
     SEND_REPLIES_TO_ORIG_POSTS_MENTIONS = False
     "bool: whether replies to this protocol should include the original post's mentions as delivery targets"
     BOTS_FOLLOW_BACK = False
@@ -880,7 +885,9 @@ class Protocol:
     def add_source_links(cls, obj, from_user):
         """Adds "bridged from ... by Bridgy Fed" to the user's actor's ``summary``.
 
-        Uses HTML for protocols that support it, plain text otherwise.
+        Uses HTML for protocols that support it, plain text otherwise. For plain
+        text, truncates the original summary, but not the source links, to fit in
+        :attr:`MAX_BIO_LENGTH` and :attr:`MAX_BIO_LENGTH_BYTES`.
 
         Args:
           cls (Protocol subclass): protocol that the user is bridging into
@@ -950,7 +957,15 @@ class Protocol:
 
         logo = f'{from_user.LOGO_EMOJI} ' if from_user.LOGO_EMOJI else ''
         source_links = f'{separator if orig_summary else ""}{bridged} from {logo}{from_}{suffix}'
-        actor['summary'] = orig_summary + source_links
+
+        if cls.HTML_PROFILES:
+            actor['summary'] = orig_summary + source_links
+        else:
+            actor['summary'] = brevity.shorten(
+                orig_summary, permalink=source_links, permashortlink=source_links,
+                punctuation=('', ''), weights=False, link_length=None,
+                target_length=cls.MAX_BIO_LENGTH,
+                target_length_bytes=cls.MAX_BIO_LENGTH_BYTES)
 
     @classmethod
     def set_username(to_cls, user, username):

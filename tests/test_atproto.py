@@ -1668,7 +1668,7 @@ Mauris laoreet dolor eu ligula vulputate aliquam.
 Aenean vel augue at ipsum vestibulum ultricies.
 Nam quis tristique elit.
 
-Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet […] 
+Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio… 
 
 🌉 bridged from 🤡 web:fake:user by https://fed.brid.gy/""",
             'bridgyOriginalDescription': summary,

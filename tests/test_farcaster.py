@@ -336,6 +336,38 @@ cast_add_body {
                          if msg.data.user_data_body.type == USER_DATA_TYPE_USERNAME][0]
         self.assertEqual('123', username_msg.data.user_data_body.value)
 
+    def test_convert_actor_truncates_summary_before_source_links(self, _):
+        source_links = '\n\n🌉 bridged from 🏛️ https://farcaster.xyz/~/profiles/123 by https://fed.brid.gy/'
+        actor = {
+            'objectType': 'person',
+            'id': 'farcaster://123',
+        }
+
+        for summary, expected in (
+                ('hi', 'hi' + source_links),
+                # é is two bytes. the USER_DATA_TYPE_BIO limit is 256 bytes
+                ('é' * 84, 'é' * 84 + source_links),
+                ('é ' * 100, 'é ' * 54 + 'é… ' + source_links),
+        ):
+            profile = {**actor, 'summary': summary}
+            update = {
+                'objectType': 'activity',
+                'verb': 'update',
+                'id': 'farcaster://123#update',
+                'actor': 'farcaster://123',
+                'object': profile,
+            }
+            for our_as1 in profile, update:
+                with self.subTest(summary=summary, type=our_as1.get('verb')):
+                    obj = Object(id=our_as1['id'], source_protocol='ui',
+                                 our_as1=our_as1)
+                    msgs = Farcaster.convert(obj, from_user=self.user)
+                    self.assertEqual([
+                        (USER_DATA_TYPE_USERNAME, '123'),
+                        (USER_DATA_TYPE_BIO, expected),
+                    ], [(msg.data.user_data_body.type, msg.data.user_data_body.value)
+                        for msg in msgs])
+
     def test_send_cast(self, mock_stub):
         resp = message("""
 type: MESSAGE_TYPE_CAST_ADD

@@ -432,6 +432,10 @@ class ATProto(User, Protocol):
     ''
     HTML_PROFILES = False
     ''
+    MAX_BIO_LENGTH = LEXICONS['app.bsky.actor.profile']['record']['properties']['description']['maxGraphemes']
+    ''
+    MAX_BIO_LENGTH_BYTES = LEXICONS['app.bsky.actor.profile']['record']['properties']['description']['maxLength']
+    ''
     CHECK_FETCHED_IDS = False
     ":meth:`fetch` doesn't keep getRecord's returned ``uri``, and doesn't verify the record. See the TODO in :meth:`fetch` about verifying it with ``com.atproto.sync.getRecord``."
 
@@ -1634,8 +1638,7 @@ class ATProto(User, Protocol):
     def add_source_links(cls, obj, from_user):
         """Adds "bridged from ... by Bridgy Fed" text to ``actor['summary']``.
 
-        Calls the parent implementation and then truncates the result for
-        Bluesky's character limits.
+        Also stores the original summary in ``actor['bridgyOriginalSummary']``.
 
         Args:
           obj (models.Object): user's actor/profile object
@@ -1644,31 +1647,14 @@ class ATProto(User, Protocol):
         if not obj.our_as1:
             obj.our_as1 = obj.as1
 
-        def get_actor():
-            return (as1.get_object(obj.our_as1)
-                    if obj.our_as1.get('verb') in as1.CRUD_VERBS
-                    else obj.our_as1)
-
-        actor = get_actor()
+        actor = (as1.get_object(obj.our_as1) if obj.type in as1.CRUD_VERBS
+                 else obj.our_as1)
         summary = actor.get('summary', '')
-        if '🌉 bridged' in summary:
-            return
-
-        # consumed by _convert
-        actor.setdefault('bridgyOriginalSummary', summary)
+        if '🌉 bridged' not in summary:
+            # consumed by _convert
+            actor.setdefault('bridgyOriginalSummary', summary)
 
         super().add_source_links(obj, from_user)
-
-        # truncate
-        actor = get_actor()
-        if '🌉 bridged' in actor['summary']:
-            parts = actor['summary'].rsplit('\n\n', 1)
-            if len(parts) == 2:
-                text, source_links = parts
-                # Need to add back the newlines between text and source_links
-                actor['summary'] = Bluesky('unused').truncate(
-                    text, url='\n\n' + source_links, punctuation=('', ''),
-                    type=obj.type)
 
 
 def generate_rkey(type):
