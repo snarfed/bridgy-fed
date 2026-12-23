@@ -331,6 +331,47 @@ To turn it on temporarily:
     ```
 
 
+How to SSH into a router instance
+---
+This is sometimes useful for debugging in prod, eg to connect to Memorystore, which is only accessible from inside our VPC. Only router and hub run on [App Engine flexible](https://docs.cloud.google.com/appengine/docs/flexible/debugging-an-instance), which supports SSH.
+
+SSHing into an instance puts it into debug mode, which disables its health checks, but _it still serves traffic_. It stays in debug mode after you log out, so you need to disable it, _which deletes the VM_ and everything on it. App Engine then starts a new one if it needs to.
+
+This connects to an instance in the version that's serving traffic, and disables debug mode automatically when you log out, or if you hit Ctrl-C, close the terminal, or lose the connection.
+
+```sh
+bash -c 'p="--service=router --project=bridgy-federated"; v=$(gcloud app versions list $p --hide-no-traffic --format="value(id)" --limit=1); i=$(gcloud app instances list $p --version=${v:?none found} --format="value(id)" --limit=1); args="${i:?none found} --version=$v $p"; trap "gcloud -q app instances disable-debug $args" EXIT; gcloud app instances ssh $args'
+```
+
+Afterward, run the `list` command again and check that no instances have `DEBUG_MODE` set. If one does, eg because your computer went to sleep or crashed, disable it by hand:
+
+```sh
+gcloud app instances disable-debug INSTANCE --service=router --version=VERSION --project=bridgy-federated
+```
+
+Once you're in, there are two different environments:
+
+* **The VM**, where you start out. It's minimal. It has `bash`, `grep`, and `docker` (with `sudo`), but don't count on much else, eg `python3` or `nc`.
+* **The app's Docker container**, `gaeapp`. It's Ubuntu 24 (`operating_system` in `router.yaml`), with our code in `/workspace`, Python packages in `/layers`, and the environment variables from `router.yaml`. Changes here affect the running app!
+
+To open a shell in the container:
+
+```sh
+sudo docker exec -it gaeapp /cnb/lifecycle/launcher bash
+```
+
+As an example of what to run inside docker, his gets stats from Memorystore. Its node IP is in `gcloud memcache instances list --region=us-central1`.
+
+```sh
+python3 - <<'END'
+import socket
+s = socket.create_connection(('10.126.144.68', 11211), 10)
+s.sendall(b'stats\r\nquit\r\n')
+print(s.makefile().read())
+END
+```
+
+
 Stats
 ---
 
