@@ -523,6 +523,25 @@ class Web(User, Protocol):
                 if 'webmention' in info.get('rels', []):
                     return url
 
+    def micropub_endpoint(self):
+        """Returns this web site's Micropub endpoint, if any.
+
+        Reloads the stored home page first if it's older than
+        :const:`protocol.OBJECT_REFRESH_AGE`. If that fails, uses the stored copy.
+
+        https://micropub.spec.indieweb.org/#endpoint-discovery
+
+        Returns:
+          str: Micropub endpoint URL
+        """
+        if obj := self.load(self.profile_id(), raise_=False):
+            self.obj = obj
+
+        if self.obj and self.obj.mf2:
+            for url, info in self.obj.mf2.get('rel-urls', {}).items():
+                if 'micropub' in info.get('rels', []):
+                    return url
+
     @classmethod
     def send(to_cls, obj, target, from_user=None, orig_obj_id=None, **kwargs):
         """Sends a webmention to a given webmention target URL.

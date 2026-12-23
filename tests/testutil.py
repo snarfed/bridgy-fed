@@ -70,6 +70,17 @@ ATPROTO_KEY = arroba.util.new_key(2349823483510)  # deterministic seed
 # ES256, ie P-256, not the K-256 that ATPROTO_KEY (and atproto repos) use.
 OAUTH_ES256_KEY = ec.generate_private_key(ec.SECP256R1())
 
+# home page with a Micropub endpoint. webmention endpoint is so that the user's
+# status isn't no-feed-or-webmention
+MICROPUB_MF2 = {
+    'type': ['h-card'],
+    'properties': {'url': ['https://alice.com/']},
+    'rel-urls': {
+        'https://alice.com/mp': {'rels': ['micropub']},
+        'https://alice.com/wm': {'rels': ['webmention']},
+    },
+}
+
 NOTE = {
     **NOTE,
     # bare string author id

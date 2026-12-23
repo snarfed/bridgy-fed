@@ -14,6 +14,7 @@ from granary.bluesky import Bluesky
 from granary.mastodon import Mastodon
 from granary.micropub import Micropub
 from granary.pixelfed import Pixelfed
+from granary.source import Source
 import jwt
 from oauth_dropins import indieauth
 import oauth_dropins.bluesky
@@ -27,9 +28,7 @@ from requests_oauth2client import (
     OAuth2Client,
     TokenSerializer,
 )
-from webutil import util
 import webutil.models
-from webutil.testutil import requests_response
 from webutil.util import json_dumps
 
 import activitypub
@@ -40,7 +39,7 @@ from flask_app import app
 import mastodon_oauth
 import oauth_server
 from . import test_atproto
-from .testutil import Fake, TestCase
+from .testutil import Fake, MICROPUB_MF2, TestCase
 from web import Web
 
 BASE_URL = 'https://web.brid.gy/'
@@ -276,12 +275,8 @@ class GranarySourceForTest(TestCase):
         user = self.make_user('fake:alice', cls=Fake)
         self.assertIsNone(oauth_server.granary_source_for(user.key))
 
-    @patch.object(util, 'requests_get',
-                  return_value=requests_response(
-                      '', url='https://alice.com/',
-                      headers={'Link': '<https://alice.com/mp>; rel="micropub"'}))
-    def test_web(self, mock_get):
-        user = self.make_user('alice.com', cls=Web)
+    def test_web(self):
+        user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -289,6 +284,21 @@ class GranarySourceForTest(TestCase):
         self.assertIsInstance(source, Micropub)
         self.assertEqual('https://alice.com/mp', source.endpoint)
         self.assertEqual('towkin', source.access_token)
+
+    def test_web_no_micropub_endpoint(self):
+        user = self.make_user('alice.com', cls=Web)
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+        self.assertIs(Source, type(oauth_server.granary_source_for(user.key)))
+
+    def test_web_no_access_token(self):
+        user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}').put()
+        self.assertIs(Source, type(oauth_server.granary_source_for(user.key)))
+
+    def test_web_no_auth_entity(self):
+        user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
+        self.assertIsNone(oauth_server.granary_source_for(user.key))
 
     def test_mastodon(self):
         user = self.make_user('https://mas.to/users/alice', cls=ActivityPub,

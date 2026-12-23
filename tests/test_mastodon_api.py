@@ -37,7 +37,7 @@ from activitypub import ActivityPub
 from memcache import pickle_memcache
 from .test_activitypub import ACTOR, NOTE, NOTE_OBJECT
 from . import test_atproto
-from .testutil import Fake, OtherFake, TestCase
+from .testutil import Fake, MICROPUB_MF2, OtherFake, TestCase
 
 WEBFINGER = requests_response({
     'subject': 'acct:foo@mas.to',
@@ -458,17 +458,14 @@ class MastodonApiTest(TestCase):
         self.assertEqual(bob.key, follower.to)
         self.assertEqual('active', follower.status)
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create of u-follow-of
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/follow'}))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
-    def test_accounts_follow_web_user(self, mock_create_task, mock_post, _):
+    def test_accounts_follow_web_user(self, mock_create_task, mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.make_user('https://mas.to/users/bob', cls=ActivityPub)
@@ -499,15 +496,12 @@ class MastodonApiTest(TestCase):
             'published': '2022-01-02T03:04:05+00:00',
         })
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     @patch.object(util.session, 'post')
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
-    def test_accounts_block_web_user(self, mock_create_task, mock_post, _):
+    def test_accounts_block_web_user(self, mock_create_task, mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.make_user('https://mas.to/users/bob', cls=ActivityPub)
@@ -1813,18 +1807,15 @@ class MastodonApiTest(TestCase):
             'published': '2022-01-02T03:04:05+00:00',
         }, ignore=['@context', 'to', 'cc', 'url'])
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/like'}))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
     def test_statuses_favourite_web_user_not_bridged(self, mock_create_task,
-                                                     mock_post, _):
+                                                     mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.store_object(id='https://mas.to/post', source_protocol='activitypub',
@@ -2785,18 +2776,15 @@ class MastodonApiTest(TestCase):
             },
         }, ignore=['@context', 'to', 'cc', 'url', 'interactionPolicy'])
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/reply'}))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
     def test_statuses_create_reply_web_user_not_bridged(self, mock_create_task,
-                                                        mock_post, _):
+                                                        mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.make_user('https://mas.to/users/bob', cls=ActivityPub,
@@ -2836,18 +2824,15 @@ class MastodonApiTest(TestCase):
             'published': '2022-01-02T03:04:05+00:00',
         })
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/reply'}))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
     def test_statuses_create_reply_web_user_bridged(self, mock_create_task,
-                                                    mock_post, _):
+                                                    mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.make_user('https://mas.to/users/bob', cls=ActivityPub)
@@ -2987,17 +2972,14 @@ class MastodonApiTest(TestCase):
             'attachments': [{'objectType': 'note', 'id': 'https://mas.to/post'}],
         })
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/quote'}))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
-    def test_statuses_create_quote_web_user(self, mock_create_task, mock_post, _):
+    def test_statuses_create_quote_web_user(self, mock_create_task, mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.make_user('https://mas.to/users/bob', cls=ActivityPub)
@@ -3084,15 +3066,12 @@ class MastodonApiTest(TestCase):
             'error_description': 'atproto request failed: nope',
         }, resp.json)
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub create
     @patch.object(util.session, 'post', return_value=requests_response(
         'insufficient scope', status=403))
-    def test_statuses_create_web_user_forbidden(self, _, __):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+    def test_statuses_create_web_user_forbidden(self, _):
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -3102,6 +3081,29 @@ class MastodonApiTest(TestCase):
             'error': 'forbidden',
             'error_description': 'web request failed: insufficient scope',
         }, resp.json)
+
+    @patch.object(util.session, 'post')
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    def test_statuses_create_web_user_no_micropub(self, mock_create_task, mock_post):
+        common.RUN_TASKS_INLINE = False
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        indieauth.IndieAuth(id='https://alice.com', user_json='{}',
+                            access_token_str='towkin').put()
+
+        resp = self.post('/api/v1/statuses', user=user, data={'status': 'hi'})
+        self.assertEqual(200, resp.status_code, resp.json)
+        mock_post.assert_not_called()
+
+        id = 'ui:note-web-alice.com-2022-01-02T03:04:05+00:00'
+        self.assert_task(mock_create_task, 'receive', source_protocol='ui',
+                         authed_as='alice.com', id=id,
+                         users=[user.key.urlsafe().decode()], our_as1={
+            'objectType': 'note',
+            'id': id,
+            'content': 'hi',
+            'author': 'alice.com',
+            'published': '2022-01-02T03:04:05+00:00',
+        })
 
     def test_statuses_create_missing_login(self):
         self.store_object(id='did:plc:user', raw=DID_DOC)
@@ -3798,17 +3800,14 @@ class MastodonApiTest(TestCase):
             user=user, data={})
         self.assertEqual(400, resp.status_code)
 
-    @patch.object(util, 'requests_get', return_value=requests_response(
-        '', url='https://alice.com/',
-        headers={'Link': '<https://alice.com/mp>; rel="micropub"'},
-    ))
     # Micropub update
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=204))
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
-    def test_statuses_update_web_user(self, mock_create_task, mock_post, _):
+    def test_statuses_update_web_user(self, mock_create_task, mock_post):
         common.RUN_TASKS_INLINE = False
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         post = {
@@ -5479,13 +5478,11 @@ class MastodonApiTest(TestCase):
     @patch.object(util.session, 'post', return_value=requests_response(
         '', status=201, headers={'Location': 'https://alice.com/pic.png'}))
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({'media-endpoint': 'https://alice.com/media'}),
     ])
     def test_media_create_web_user(self, _, mock_post):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -5526,13 +5523,11 @@ class MastodonApiTest(TestCase):
 
     @patch.object(util.session, 'post')
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({}),
     ])
     def test_media_create_web_user_no_media_endpoint(self, _, mock_post):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -5545,13 +5540,11 @@ class MastodonApiTest(TestCase):
     # no Location header
     @patch.object(util.session, 'post', return_value=requests_response('', status=201))
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({'media-endpoint': 'https://alice.com/media'}),
     ])
     def test_media_create_web_user_no_url(self, _, __):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -5567,17 +5560,12 @@ class MastodonApiTest(TestCase):
                           headers={'Location': 'https://alice.com/post'}),
     ])
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({'media-endpoint': 'https://alice.com/media'}),
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
     ])
     @patch.object(common, 'create_task')
     def test_media_create_then_post_web_user(self, _, __, mock_post):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
 
@@ -5605,7 +5593,8 @@ class MastodonApiTest(TestCase):
         self.assertEqual(404, resp.status_code, resp.json)
 
     def test_media_get_update_delete_url_id(self):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'])
+        user = self.make_user('alice.com', cls=Web, enabled_protocols=['activitypub'],
+                              obj_mf2=MICROPUB_MF2)
         id = 'ui:media-alice.com-https://alice.com/pic.jpg'
         self.store_object(id=id, source_protocol='ui', users=[user.key], our_as1={
             'objectType': 'image',

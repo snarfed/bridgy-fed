@@ -31,6 +31,7 @@ from granary import bluesky
 from granary.mastodon import Mastodon
 from granary.micropub import Micropub
 from granary.pixelfed import Pixelfed
+from granary.source import Source
 import jwt
 from oauth_dropins import indieauth
 from oauth_dropins.bluesky import BlueskyAuth
@@ -127,7 +128,10 @@ def granary_source_for(user_key):
 
     Returns:
       granary.source.Source or None: None if we don't have a stored login for the
-      user, or if we don't support writes for their protocol
+      user, or if we don't support writes for their protocol. If they're logged in
+      but we can't write to their account, eg a web site without Micropub, this is
+      a plain :class:`granary.source.Source`, which raises
+      :class:`NotImplementedError` for all writes.
     """
     if user_key.kind() == ATProto._get_kind():
         if auth := BlueskyAuth.get_by_id(user_key.id()):
@@ -138,7 +142,12 @@ def granary_source_for(user_key):
         url = f'https://{user_key.id()}'
         if auth := (indieauth.IndieAuth.get_by_id(url)
                     or indieauth.IndieAuth.get_by_id(url + '/')):
-            return Micropub.from_auth(auth)
+            token = auth.access_token()
+            endpoint = user_key.get().micropub_endpoint()
+            if not token or not endpoint:
+                logger.info(f"Can't write to {user_key.id()} , Micropub endpoint {endpoint} , access token {bool(token)}")
+                return Source()
+            return Micropub(endpoint, token)
 
     elif user_key.kind() == ActivityPub._get_kind():
         if user := user_key.get():

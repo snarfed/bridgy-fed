@@ -20,7 +20,7 @@ import atproto_oauth
 from models import Target
 import oauth_server
 from .test_atproto_oauth import dpop_proof
-from .testutil import ATPROTO_KEY, OAUTH_ES256_KEY, TestCase
+from .testutil import ATPROTO_KEY, MICROPUB_MF2, OAUTH_ES256_KEY, TestCase
 from web import Web
 
 DID = 'did:plc:alice'
@@ -224,9 +224,6 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual(0, AtpRemoteBlob.query().count())
 
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({'media-endpoint': 'https://alice.com/media'}),
         MEDIA_RESPONSE,
     ])
@@ -234,6 +231,7 @@ class ATProtoXrpcTest(TestCase):
         '', status=201, headers={'Location': 'https://alice.com/pic.png'}))
     def test_upload_blob_web_user(self, mock_post, _):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              obj_mf2=MICROPUB_MF2,
                               copies=[Target(protocol='atproto', uri=DID)])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
@@ -258,14 +256,12 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual([AtpRepo(id=DID).key], blob.repos)
 
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({}),
     ])
     @patch.object(util.session, 'post')
     def test_upload_blob_web_user_no_media_endpoint(self, mock_post, _):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              obj_mf2=MICROPUB_MF2,
                               copies=[Target(protocol='atproto', uri=DID)])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
@@ -276,14 +272,12 @@ class ATProtoXrpcTest(TestCase):
 
     # no Location header
     @patch.object(util, 'requests_get', side_effect=[
-        requests_response('', url='https://alice.com/', headers={
-            'Link': '<https://alice.com/mp>; rel="micropub"',
-        }),
         requests_response({'media-endpoint': 'https://alice.com/media'}),
     ])
     @patch.object(util.session, 'post', return_value=requests_response('', status=201))
     def test_upload_blob_web_user_no_url(self, *_):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              obj_mf2=MICROPUB_MF2,
                               copies=[Target(protocol='atproto', uri=DID)])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
@@ -464,6 +458,7 @@ class ATProtoXrpcTest(TestCase):
     @patch.object(util.session, 'post')
     def test_create_record_web_user(self, mock_post, mock_get):
         user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              obj_mf2=MICROPUB_MF2,
                               copies=[Target(protocol='atproto', uri=DID)])
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()

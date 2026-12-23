@@ -3783,6 +3783,51 @@ class WebUtilTest(TestCase):
         self.user.key = Web(id='fa.brid.gy').key
         self.assertIsNone(self.user.status)
 
+    def test_micropub_endpoint(self, mock_get, _):
+        self.assertIsNone(self.user.micropub_endpoint())
+
+        self.user.obj.mf2 = {
+            **ACTOR_MF2,
+            'rel-urls': {
+                'https://user.com/other': {'rels': ['other']},
+                'https://user.com/mp': {'rels': ['foo', 'micropub']},
+            },
+        }
+        self.user.obj.put()
+        self.assertEqual('https://user.com/mp', self.user.micropub_endpoint())
+        mock_get.assert_not_called()
+
+    def test_micropub_endpoint_stale_refetches(self, mock_get, _):
+        mock_get.return_value = requests_response(
+            ACTOR_HTML, url='https://user.com/',
+            headers={'Link': '</new-mp>; rel="micropub"'})
+
+        self.user.obj.mf2 = {
+            **ACTOR_MF2,
+            'rel-urls': {'https://user.com/mp': {'rels': ['micropub']}},
+        }
+        too_old = NOW.replace(tzinfo=None) - protocol.OBJECT_REFRESH_AGE - timedelta(days=1)
+        with patch('models.Object.updated._now', return_value=too_old):
+            self.user.obj.put()
+
+        for _ in range(2):
+            self.assertEqual('https://user.com/new-mp', self.user.micropub_endpoint())
+        mock_get.assert_called_once()
+
+    def test_micropub_endpoint_stale_refetch_fails(self, mock_get, _):
+        mock_get.return_value = requests_response('', status=500)
+
+        self.user.obj.mf2 = {
+            **ACTOR_MF2,
+            'rel-urls': {'https://user.com/mp': {'rels': ['micropub']}},
+        }
+        too_old = NOW.replace(tzinfo=None) - protocol.OBJECT_REFRESH_AGE - timedelta(days=1)
+        with patch('models.Object.updated._now', return_value=too_old):
+            self.user.obj.put()
+
+        self.assertEqual('https://user.com/mp', self.user.micropub_endpoint())
+        mock_get.assert_called_once()
+
     def test_feed_url(self, *_):
         self.user.obj.mf2 = ACTOR_MF2
         self.assertEqual((None, None), self.user.feed_url())
