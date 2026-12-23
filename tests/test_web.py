@@ -2768,6 +2768,47 @@ class WebTest(TestCase):
         self.assertEqual(1, mock_create_task.call_count)
 
     @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_poll_feed_new_item_before_already_seen(self, mock_create_task,
+                                                    mock_get, _):
+        common.RUN_TASKS_INLINE = False
+        self.user.obj.mf2 = ACTOR_MF2_REL_FEED_URL
+        self.user.obj.put()
+        self.user.feed_last_item = 'https://user.com/b'
+        self.user.put()
+
+        feed = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<entry>
+  <link rel="alternate" type="text/html" href="https://user.com/a" />
+  <content>new</content>
+</entry>
+<entry>
+  <link rel="alternate" type="text/html" href="https://user.com/b" />
+  <content>already seen</content>
+</entry>
+<entry>
+  <link rel="alternate" type="text/html" href="https://user.com/c" />
+  <content>older</content>
+</entry>
+</feed>
+"""
+        mock_get.side_effect = [
+            requests_response(feed, headers={'Content-Type': atom.CONTENT_TYPE}),
+            requests_response('', url='https://user.com/a'),
+        ]
+
+        got = self.post('/queue/poll-feed', data={'domain': 'user.com'})
+        self.assertEqual(200, got.status_code)
+        self.assertEqual('https://user.com/a', self.user.key.get().feed_last_item)
+
+        # only the feed and the new post should have been fetched
+        self.assertEqual(['https://foo/feed', 'https://user.com/a'],
+                         [call.args[0] for call in mock_get.call_args_list])
+        # receive task for the new post, poll-feed reschedule task
+        self.assertEqual(2, mock_create_task.call_count)
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
     def test_poll_feed_last_webmention_in_noop(self, mock_create_task, mock_get, _):
         common.RUN_TASKS_INLINE = False
 

@@ -1029,9 +1029,10 @@ def poll_feed(user, feed_url, rel_type):
         items = items[:MAX_FEED_ITEMS_PER_POLL]
 
     # create receive tasks
+    last_item = user.feed_last_item
     for i, (id, activity) in enumerate(items):
         if rel_type != 'html':
-            if id == user.feed_last_item:
+            if id == last_item:
                 logger.info(f'Already seen {id}, skipping rest of feed')
                 break
             elif i == 0:
