@@ -7,6 +7,7 @@ bech32==1.2.0
 binapy==0.8.0
 blake3==1.0.9
 blinker==1.9.0
+brevity==0.2.18
 cachelib==0.17.2
 cachetools==7.1.4
 cbor2==6.1.4

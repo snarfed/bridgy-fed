@@ -13,7 +13,7 @@ app = [
     # [tool.uv.sources]; the deploy-time git refs are in requirements.txt
     'arroba[datastore,flask]',
     'authlib',
-    'brevity @ git+https://github.com/snarfed/brevity.git@new-tlds',
+    'brevity',
     'dag-json',
     'granary[bluesky,farcaster,nostr,rss]',
     'lexrpc[flask]',
