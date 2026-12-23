@@ -20,6 +20,7 @@ from google.cloud.ndb.key import Key
 from google.protobuf.timestamp_pb2 import Timestamp
 from granary import as2
 import jwt
+import lexrpc.client
 from pymemcache.exceptions import MemcacheError
 import requests
 import typing_validation
@@ -54,6 +55,7 @@ CACHE_CONTROL_VARY_ACCEPT = {**CACHE_CONTROL, 'Vary': 'Accept'}
 
 USER_AGENT = 'Bridgy Fed (https://fed.brid.gy/)'
 util.set_user_agent(USER_AGENT)
+lexrpc.client.set_user_agent(USER_AGENT)
 
 # the GCP load balancer collapses :// down to :/ anywhere in a URL path, so we
 # expand it back, for ids, for URIs embedded in query params, and for full paths

@@ -36,7 +36,6 @@ from common import (
     NDB_CONTEXT_KWARGS,
     report_error,
     report_exception,
-    USER_AGENT,
 )
 from domains import PROTOCOL_DOMAINS
 from models import Cursor, Object, Target
@@ -206,8 +205,7 @@ def subscribe():
     last_stored_cursor = cur_dt = last_dt = None
     outlier = False
 
-    client = Client(f'https://{os.environ["BGS_HOST"]}',
-                    headers={'User-Agent': USER_AGENT})
+    client = Client(f'https://{os.environ["BGS_HOST"]}')
 
     for header, payload in client.com.atproto.sync.subscribeRepos(
             cursor=cursor.cursor):

@@ -74,7 +74,6 @@ from common import (
     CACHE_CONTROL,
     error,
     FlashErrors,
-    USER_AGENT,
 )
 import config
 import domains
@@ -95,7 +94,6 @@ logger = logging.getLogger(__name__)
 
 arroba.server.storage = None  # initialized in init() below
 appview = Client(f'https://{os.environ["APPVIEW_HOST"]}',
-                 headers={'User-Agent': USER_AGENT},
                  requests_session=util.session)
 LEXICONS = appview.defs
 
@@ -202,10 +200,7 @@ def chat_client(*, repo, method, **kwargs):
                         repo_did=repo.did,
                         privkey=repo.signing_key,
                         lxm=method)
-    kwargs.setdefault('headers', {}).update({
-        'User-Agent': USER_AGENT,
-        'Authorization': f'Bearer {token}',
-    })
+    kwargs.setdefault('headers', {})['Authorization'] = f'Bearer {token}'
     kwargs.setdefault('truncate', True)
     return Client(f'https://{os.environ["CHAT_HOST"]}',
                   requests_session=util.session, **kwargs)
@@ -1205,8 +1200,7 @@ class ATProto(User, Protocol):
             if not (pds := cls.pds_for(obj)):
                 logger.info(f"Couldn't find PDS for {obj.key.id()}")
                 return False
-            client = Client(pds, headers={'User-Agent': USER_AGENT},
-                            requests_session=util.session)
+            client = Client(pds, requests_session=util.session)
 
         try:
             ret = client.com.atproto.repo.getRecord(
@@ -1992,10 +1986,8 @@ def create_report(*, input, from_user):
                         privkey=repo.signing_key)
 
     client = Client(f'https://{mod_host}', truncate=True,
-                    requests_session=util.session, headers={
-                        'User-Agent': USER_AGENT,
-                        'Authorization': f'Bearer {token}',
-                    })
+                    requests_session=util.session,
+                    headers={'Authorization': f'Bearer {token}'})
     output = client.com.atproto.moderation.createReport(input)
     logger.info(f'Created report on {mod_host}: {json_dumps(output)}')
     return True

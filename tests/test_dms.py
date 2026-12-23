@@ -1323,6 +1323,12 @@ Hi! I'm a friendly bot that can help you bridge your account into the fediverse.
         })
         self.assertEqual(('OK', 200), receive(from_user=alice, obj=obj))
 
+        mock_get.assert_called_once_with(
+            'https://new.pds.com/xrpc/com.atproto.server.describeServer',
+            json=None, data=None, headers={
+                'Content-Type': 'application/json',
+                'User-Agent': common.USER_AGENT,
+            })
         mock_create.assert_called_once_with(
             alice, pds='https://new.pds.com', email='Alice@PDS.com',
             password='Hunter2', handle='aly.ce', invite_code='inv-1234')

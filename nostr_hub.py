@@ -188,8 +188,7 @@ def subscribe(relay, limit=None):
     #
     # https://websockets.readthedocs.io/en/stable/reference/legacy/client.html#websockets.legacy.client.connect
     # https://websockets.readthedocs.io/en/stable/reference/legacy/common.html#websockets.legacy.protocol.WebSocketCommonProtocol
-    with util.websocket_connect(uri, user_agent_header=util.user_agent,
-                                open_timeout=util.HTTP_TIMEOUT,
+    with util.websocket_connect(uri, open_timeout=util.HTTP_TIMEOUT,
                                 close_timeout=util.HTTP_TIMEOUT) as ws:
         while True:
             nostr_pubkeys_count = len(nostr_pubkeys)

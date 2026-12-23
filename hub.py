@@ -183,8 +183,7 @@ def hub_admin():
 # not sure why not.
 if 'GAE_INSTANCE' in os.environ:  # prod
     def request_crawl():
-        bgs = lexrpc.client.Client(f'https://{os.environ["BGS_HOST"]}',
-                                   headers={'User-Agent': common.USER_AGENT})
+        bgs = lexrpc.client.Client(f'https://{os.environ["BGS_HOST"]}')
         resp = bgs.com.atproto.sync.requestCrawl({'hostname': os.environ['PDS_HOST']})
         logger.info(resp)
         Timer(5 * 60, request_crawl).start()
