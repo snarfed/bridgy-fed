@@ -656,8 +656,10 @@ class Web(User, Protocol):
             error(str(e))
 
         if parsed is None or not parsed.get('items'):
-            if parsed:
-                # we got valid HTML. save the Object so that we know this URL is web
+            if parsed and not Object.get_by_id(obj.key.id()):
+                # we got valid HTML. save the Object so that we know this URL is web.
+                # don't overwrite an existing Object, we'd lose its copies etc!
+                # https://github.com/snarfed/bridgy-fed/issues/2813
                 obj.source_protocol = 'web'
                 obj.put()
             logger.info(f'No microformats2 found in {url}')

@@ -4257,6 +4257,38 @@ class WebUtilTest(TestCase):
         self.assertIsNone(stored.mf2)
         self.assertIsNone(stored.as1)
 
+    def test_fetch_no_mf2_existing_object(self, mock_get, __):
+        mock_get.return_value = requests_response(
+            '<html>\n<body>foo</body>\n</html>')
+
+        key = Object(id='https://user.com/post', source_protocol='web',
+                     our_as1=NOTE_AS1,
+                     copies=[Target(uri='at://did:plc:abc/x/123', protocol='atproto')],
+                     ).put()
+        before = key.get(use_cache=False, use_global_cache=False)
+
+        self.assertFalse(Web.fetch(Object(id='https://user.com/post')))
+        mock_get.assert_called_once()
+
+        # bypass caches to check what's actually stored
+        self.assertEqual(before, key.get(use_cache=False, use_global_cache=False))
+
+    def test_load_remote_no_mf2_existing_object(self, mock_get, __):
+        mock_get.return_value = requests_response(
+            '<html>\n<body>foo</body>\n</html>')
+
+        key = Object(id='https://user.com/post', source_protocol='web',
+                     our_as1=NOTE_AS1,
+                     copies=[Target(uri='at://did:plc:abc/x/123', protocol='atproto')],
+                     ).put()
+        before = key.get(use_cache=False, use_global_cache=False)
+
+        self.assertIsNone(Web.load('https://user.com/post', remote=True))
+        mock_get.assert_called_once()
+
+        # bypass caches to check what's actually stored
+        self.assertEqual(before, key.get(use_cache=False, use_global_cache=False))
+
     def test_fetch_metaformats_not_homepage_default_off(self, mock_get, __):
         mock_get.return_value = requests_response(
             ACTOR_HTML_METAFORMATS, url='https://user.com/post')
