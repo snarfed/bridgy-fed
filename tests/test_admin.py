@@ -396,6 +396,41 @@ hi
 </div>
 """, body, ignore_blanks=True)
 
+    def test_object_bridged_ids(self):
+        self.user.enabled_protocols = ['activitypub', 'atproto', 'nostr']
+        self.user.put()
+        self.store_object(id='fake:obj', source_protocol='fake',
+                          users=[self.user.key],
+                          copies=[Target(protocol='atproto',
+                                         uri='at://did:plc:alice/app.bsky.feed.post/123')],
+                          our_as1={'objectType': 'note', 'content': 'hi'})
+
+        resp = self.client.get('/admin/object/fake:obj')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual([
+            'fake:obj',
+            'at://did:plc:alice/app.bsky.feed.post/123',
+            'https://fa.brid.gy/convert/ap/fake:obj',
+        ], re.findall(r'<code class="id">(.+?)</code>', resp.get_data(as_text=True)))
+
+    def test_object_bridged_ids_not_enabled(self):
+        self.store_object(id='fake:obj', source_protocol='fake',
+                          users=[self.user.key],
+                          copies=[
+                              Target(protocol='atproto',
+                                     uri='at://did:plc:alice/app.bsky.feed.post/123'),
+                              Target(protocol='farcaster', uri='farcaster://123/0xabc'),
+                          ],
+                          our_as1={'objectType': 'note', 'content': 'hi'})
+
+        resp = self.client.get('/admin/object/fake:obj')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual([
+            'fake:obj',
+            'at://did:plc:alice/app.bsky.feed.post/123',
+            'farcaster://123/0xabc',
+        ], re.findall(r'<code class="id">(.+?)</code>', resp.get_data(as_text=True)))
+
     def test_object_farcaster(self):
         msgs = [
             user_data_message(456, 'USER_DATA_TYPE_DISPLAY', 'Alice'),
