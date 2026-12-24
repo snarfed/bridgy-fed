@@ -287,7 +287,7 @@ class Farcaster(User, Protocol):
 
         Returns:
           list of :class:`Message`: multiple messages for actors, otherwise just a
-            list with a single message
+            list with a single message, or empty if the object can't be converted
         """
         if obj.farcaster:
             return [Message.FromString(msg) for msg in obj.farcaster]
@@ -295,7 +295,12 @@ class Farcaster(User, Protocol):
         if not obj.as1:
             return []
 
-        translated = to_cls.translate_ids(obj.as1)
+        try:
+            translated = to_cls.translate_ids(obj.as1)
+        except ValueError:
+            logger.info("Couldn't convert to Farcaster", exc_info=True)
+            return []
+
         username = from_user.handle_as(Farcaster) if from_user else None
         # actors return a list of USER_DATA_ADD messages, other types a single Message
         msgs = from_as1(translated, username=username)

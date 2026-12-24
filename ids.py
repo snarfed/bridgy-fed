@@ -134,9 +134,6 @@ def web_ap_base_domain(user_domain):
 def translate_user_id(*, id, from_, to, external=False):
     """Translate a user id from one protocol to another.
 
-    *NOTE*: unlike :func:`translate_object_id`, if ``to`` is a ``HAS_COPIES`` protocol
-    and has no copy object for ``id``, this function returns None, not ``id``!
-
     TODO: unify with :func:`translate_object_id`.
 
     Args:
@@ -148,7 +145,8 @@ def translate_user_id(*, id, from_, to, external=False):
         :meth:`models.User.get_external_id`.
 
     Returns:
-      str: the corresponding id in ``to``
+      str or None: the corresponding id in ``to``, or None if ``to`` is a
+        ``HAS_COPIES`` protocol and has no copy of this user
     """
     from protocol import Protocol
 
@@ -562,9 +560,6 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
 
     Allows any ``id`` if ``from_`` is :class:`UIProtocol` or if ``id`` is ``ui:...``.
 
-    *NOTE*: unlike :func:`translate_user_id`, if ``to`` is a ``HAS_COPIES`` protocol
-    and has no copy object for ``id``, this function returns ``id``, not None!
-
     TODO: unify with :func:`translate_user_id`.
 
     Args:
@@ -579,7 +574,8 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
         proxy link. See :meth:`models.Object.get_external_id`.
 
     Returns:
-      str: the corresponding id in ``to``
+      str or None: the corresponding id in ``to``, or None if ``to`` is a
+        ``HAS_COPIES`` protocol and has no copy of this object
     """
     from protocol import Protocol
     from ui import UIProtocol
@@ -612,6 +608,21 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
         return id
 
     # bsky.app profile URL to at:// URI
+    #
+    # TODO: move this to normalize_object_id. Normalizing should depend on from_, not
+    # to. Right now, when from_ is ATProto and to isn't, we don't normalize bsky.app
+    # URLs, so we may miss the original if the post is a copy, eg for quote
+    # attachments, which Object.normalize_ids doesn't handle.
+    #
+    # Ideally we'd have three separate layers: unwrap our own subdomain-wrapped ids,
+    # normalize within a protocol, then translate between protocols. Before that:
+    # * normalize_object_id calls this function, which is backward. It depends on the
+    #   unwrapping above *and* on finding wrapped copies' originals, eg in
+    #   Protocol.load.
+    # * Object.normalize_ids calls translate_* with from_ == to. It should call
+    #   normalize_* instead, but it uses this function for moves' objects, which are
+    #   users. normalize_object_id would convert those to profile ids, eg user.com to
+    #   https://user.com/, and then they wouldn't match the move's actor.
     if to.LABEL == 'atproto':
         if match := BSKY_APP_URL_RE.match(id):
             repo = match.group('id')
@@ -654,7 +665,7 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
     match from_.LABEL, to.LABEL:
         case _, 'atproto' | 'nostr' | 'farcaster':
             logger.debug(f"Can't translate object id {id} to {to.LABEL}, haven't copied it there yet!")
-            return id
+            return None
 
         case 'web', 'activitypub':
             if Protocol.for_bridgy_subdomain(id, fed='web'):
@@ -695,7 +706,8 @@ def translate_id(*, id, from_, to, default=IdType.USER, external=False):
         :func:`translate_object_id`
 
     Returns:
-      str: the corresponding id in ``to``
+      str or None: the corresponding id in ``to``, or None if ``to`` is a
+        ``HAS_COPIES`` protocol and has no copy of this user or object
     """
     if (from_.id_type(id) or default) is IdType.OBJECT:
         return translate_object_id(id=id, from_=from_, to=to, external=external)

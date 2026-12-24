@@ -2082,7 +2082,8 @@ class Object(AddRemoveMixin, StringIdModel):
           to_proto (str or Protocol)
 
         Returns:
-          str
+          str or None: None if ``to_proto`` is a ``HAS_COPIES`` protocol and has no
+            copy of this object
         """
         if isinstance(to_proto, str):
             to_proto = PROTOCOLS[to_proto]

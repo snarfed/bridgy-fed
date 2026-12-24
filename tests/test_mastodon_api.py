@@ -3874,6 +3874,22 @@ class MastodonApiTest(TestCase):
             'rkey': '456',
         }, mock_post.call_args.kwargs['json'])
 
+    @patch.object(util.session, 'post')
+    def test_statuses_update_delete_no_copy(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        self.store_object(id='fake:post', source_protocol='fake',
+                          our_as1={'objectType': 'note', 'content': 'hello'})
+
+        for resp in (
+                self.put('/api/v1/statuses/fake~3Apost', user=user,
+                         data={'status': 'updated'}),
+                self.delete('/api/v1/statuses/fake~3Apost', user=user),
+        ):
+            self.assertEqual(404, resp.status_code, resp.json)
+
+        mock_post.assert_not_called()
+
     @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
     def test_statuses_delete_unbridged(self, mock_create_task):
         common.RUN_TASKS_INLINE = False

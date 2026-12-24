@@ -1298,10 +1298,9 @@ class ATProto(User, Protocol):
 
         # convert! using our records in the datastore and fetching code instead
         # of granary's
-        translated = cls.translate_ids(obj.as1)
-
         client = DatastoreClient()
         try:
+            translated = cls.translate_ids(obj.as1)
             recs = bluesky.from_as1(translated, blobs=blobs,
                                     aspects=aspect_ratios, client=client,
                                     original_fields_prefix='bridgy',

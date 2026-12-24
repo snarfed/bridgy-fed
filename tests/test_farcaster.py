@@ -437,6 +437,20 @@ cast_add_body { text: "hello world" }
             Target(uri=f'farcaster://123/0x{resp.hash.hex()}', protocol='farcaster'),
         ], note.key.get().copies)
 
+    def test_send_reply_original_not_bridged(self, mock_stub):
+        obj = self.store_object(id='https://inst/reply', source_protocol='activitypub',
+                                our_as1={
+            'objectType': 'note',
+            'content': 'I hereby reply',
+            'inReplyTo': 'https://inst/post',
+        })
+        self.store_object(id='https://inst/post', source_protocol='activitypub')
+
+        self.assertFalse(Farcaster.send(obj, Farcaster.DEFAULT_TARGET,
+                                        from_user=self.user))
+        mock_stub.return_value.SubmitBulkMessages.assert_not_called()
+        self.assertEqual([], obj.key.get().copies)
+
     def test_send_cast_message_error(self, mock_stub):
         mock_stub.return_value.SubmitBulkMessages.return_value = \
             SubmitBulkMessagesResponse(messages=[

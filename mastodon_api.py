@@ -1592,11 +1592,14 @@ def statuses_update(user, source, id):
         media['attachments'] = atts + media.get('attachments', [])
 
     if not UIProtocol.owns_id(obj.key.id()):
+        if not (native_id := obj.id_as(user)):
+            error('Status not found', status=404)
+
         # TODO: poll
         in_reply_to = as1.get_id(obj.as1, 'inReplyTo')
         note = {
             'objectType': 'note',
-            'id': obj.id_as(user),
+            'id': native_id,
             'author': user.key.id(),
             'inReplyTo': in_reply_to,
             'published': obj.as1.get('published'),
@@ -1646,7 +1649,9 @@ def statuses_delete(user, source, id):
     obj = load_object(id)
 
     if not UIProtocol.owns_id(obj.key.id()):
-        source.delete(obj.id_as(user))
+        if not (native_id := obj.id_as(user)):
+            error('Status not found', status=404)
+        source.delete(native_id)
 
     id = f'{obj.key.id()}#delete'
     enqueue_receive(user, id, our_as1={

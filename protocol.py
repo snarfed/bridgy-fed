@@ -1170,6 +1170,23 @@ class Protocol:
         * ``tags[objectType=mention].url``
         * ``to``
 
+        Some ids can't be translated, eg if we haven't bridged an object to this
+        protocol. These ids are required, so if we can't translate them, we raise
+        :class:`ValueError`:
+
+        * ``inReplyTo``, in ``obj`` itself or in a post or update's ``object``
+        * ``object.id``, if ``obj`` is any activity besides post or update, eg like,
+          share, flag, block, delete, undo. The exception is users in activities
+          other than blocks, eg follows. Those are optional.
+
+        If a required field has multiple values, we only need to be able to
+        translate one. We drop the others.
+
+        ``obj``'s own ``id``, and ``object.id`` in posts and updates, are left
+        unchanged if they're objects, not users. So are mention tags' ``url``\\ s.
+        All other ids are optional, and dropped. Attachments without ``url`` get
+        their original id as ``url``.
+
         This is the inverse of :meth:`models.Object.resolve_ids`. Much of the
         same logic is duplicated there!
 
@@ -1183,6 +1200,9 @@ class Protocol:
 
         Returns:
           dict: translated AS1 version of ``obj``
+
+        Raises:
+          ValueError: if a required id can't be translated
         """
         from ui import UIProtocol
 
@@ -1192,14 +1212,23 @@ class Protocol:
 
         outer_obj = to_cls.translate_mention_handles(copy.deepcopy(obj))
         inner_objs = outer_obj['object'] = as1.get_objects(outer_obj)
+        type = as1.object_type(outer_obj)
+
+        # the object(s) that we're converting right now. often not bridged yet, so
+        # they have no copy ids to translate to. that's expected, so we keep their
+        # original ids, which converters use to link back to the original post.
+        own_objs = [outer_obj]
+        if type in ('post', 'update'):
+            own_objs.extend(inner_objs)
 
         # external copies are only used for users and objects whose author we
         # don't bridge to to_cls, so this is safe for every field except our own
         # outer activity id
-        def translate(elem, field, fn, uri=False, external=True):
+        def translate(elem, field, fn, uri=False, external=True, required=False):
             owner_id = as1.get_owner(elem)
             owner_proto = Protocol.for_id(owner_id, remote=remote)
 
+            orig_ids = as1.get_ids(elem, field)
             elem[field] = as1.get_objects(elem, field)
             for obj in elem[field]:
                 if id := obj.get('id'):
@@ -1226,8 +1255,16 @@ class Protocol:
                     # make it a noop if we don't know enough about from/to?
                     if from_cls and from_cls != to_cls:
                         obj['id'] = fn(id=id, from_=from_cls, to=to_cls, **kwargs)
+                        if (not obj['id'] and field == 'id' and elem in own_objs
+                                and fn is ids.translate_object_id):
+                            obj['id'] = id
                     if uri:
                         obj['id'] = to_cls(id=obj['id']).id_uri() if obj['id'] else id
+
+            if required and elem[field]:
+                elem[field] = [o for o in elem[field] if o.get('id') or 'id' not in o]
+                if not elem[field]:
+                    raise ValueError(f"Can't translate {field} {orig_ids} to {to_cls.LABEL}")
 
             elem[field] = [o['id'] if o.keys() == {'id'} else o
                            for o in elem[field]]
@@ -1235,11 +1272,12 @@ class Protocol:
             if len(elem[field]) == 1 and field not in ('items', 'orderedItems'):
                 elem[field] = elem[field][0]
 
-        type = as1.object_type(outer_obj)
         translate(outer_obj, 'id',
                   ids.translate_user_id if type in as1.ACTOR_TYPES
                   else ids.translate_object_id, external=False)
 
+        orig_inner_ids = as1.get_ids(outer_obj, 'object')
+        untranslated = []
         for o in inner_objs:
             if (as1.object_type(o) in as1.ACTOR_TYPES
                     or as1.get_owner(outer_obj) == o.get('id')
@@ -1250,7 +1288,10 @@ class Protocol:
                 fn = ids.translate_id
             else:
                 fn = ids.translate_object_id
+            orig_id = o.get('id')
             translate(o, 'id', fn)
+            if orig_id and not o.get('id') and fn is not ids.translate_user_id:
+                untranslated.append(o)
 
             verb = o.get('verb')
             if verb == 'block':
@@ -1261,18 +1302,28 @@ class Protocol:
                 fn = ids.translate_object_id
             translate(o, 'object', fn)
 
+        if untranslated:
+            inner_objs = [o for o in inner_objs if o not in untranslated]
+            if not inner_objs:
+                raise ValueError(f"Can't translate {type} object {orig_inner_ids} to {to_cls.LABEL}")
+            outer_obj['object'] = inner_objs
+
         for o in [outer_obj] + inner_objs:
-            translate(o, 'inReplyTo', ids.translate_object_id)
+            translate(o, 'inReplyTo', ids.translate_object_id,
+                      required=o in own_objs)
             for field in 'actor', 'author', 'to', 'cc', 'bto', 'bcc':
                 translate(o, field, ids.translate_user_id)
             for tag in as1.get_objects(o, 'tags'):
                 if tag.get('objectType') == 'mention':
                     translate(tag, 'url', ids.translate_user_id, uri=True)
             for att in as1.get_objects(o, 'attachments'):
-                translate(att, 'id', ids.translate_object_id)
-                url = att.get('url')
-                # links are eg link previews, they're never bridged objects
-                if url and not att.get('id') and att.get('objectType') != 'link':
+                if att_id := att.get('id'):
+                    translate(att, 'id', ids.translate_object_id)
+                    if not att.get('id') and not as1.get_url(att):
+                        # let converters fall back to linking to the original
+                        att['url'] = att_id
+                elif (url := att.get('url')) and att.get('objectType') != 'link':
+                    # links are eg link previews, they're never bridged objects
                     if from_cls := Protocol.for_id(url, remote=remote):
                         att['id'] = ids.translate_object_id(from_=from_cls, to=to_cls,
                                                             id=url, external=True)

@@ -528,13 +528,17 @@ class Nostr(User, Protocol):
           kwargs: unused
 
         Returns:
-          dict: JSON Nostr event
+          dict: JSON Nostr event, or ``{}`` if the object can't be converted
         """
         if obj.nostr:
             return obj.nostr
 
         obj_as1 = obj.as1
-        translated = to_cls.translate_ids(obj_as1)
+        try:
+            translated = to_cls.translate_ids(obj_as1)
+        except ValueError:
+            logger.info("Couldn't convert to Nostr", exc_info=True)
+            return {}
 
         is_user = from_user and from_user.is_profile(obj)
         if is_user:
@@ -630,12 +634,16 @@ class Nostr(User, Protocol):
                 # https://github.com/googleapis/python-ndb/issues/888 ?
                 obj = obj.key.get(read_consistency=ndb.STRONG) or obj
                 if not obj.nostr:
-                    obj.nostr = to_cls.convert(obj, from_user=from_user)
-                    obj.put()
+                    if event := to_cls.convert(obj, from_user=from_user):
+                        obj.nostr = event
+                        obj.put()
             convert()
 
         event = obj.nostr
-        assert event
+        if not event:
+            # _convert already logged
+            return False
+
         assert event.get('pubkey') == from_user.hex_pubkey(), (event, from_user.key)
         assert event.get('sig'), event
         id = event['id']

@@ -698,6 +698,21 @@ class NostrTest(TestCase):
                          note.key.get().copies)
         self.assertIsNone(create.key.get())
 
+    def test_send_reply_original_not_bridged(self):
+        obj = self.store_object(id='fake:reply', source_protocol='fake', our_as1={
+            'objectType': 'note',
+            'author': 'fake:user',
+            'content': 'I hereby reply',
+            'inReplyTo': 'fake:post',
+        })
+
+        self.assertFalse(Nostr.send(obj, 'reeelaaay', from_user=self.user))
+        self.assertEqual([], FakeConnection.sent)
+
+        obj = obj.key.get()
+        self.assertIsNone(obj.nostr)
+        self.assertEqual([], obj.copies)
+
     def test_send_rejected_by_relay(self):
         obj = Object(id='fake:note', our_as1={
             'objectType': 'note',

@@ -1122,6 +1122,127 @@ class ProtocolTest(TestCase):
             'attachments': [{'url': 'https://t.co/foo'}],
         }))
 
+    def test_translate_ids_no_copy_keeps_own_id(self):
+        note = {
+            'objectType': 'note',
+            'id': 'fake:post',
+            'content': 'foo',
+        }
+        post = {
+            'objectType': 'activity',
+            'verb': 'post',
+            'id': 'fake:create',
+            'object': note,
+        }
+        for obj in note, post, {**post, 'verb': 'update'}:
+            for proto in ATProto, Nostr, Farcaster:
+                with self.subTest(obj=obj, proto=proto.LABEL):
+                    self.assert_equals(obj, proto.translate_ids(obj))
+
+    def test_translate_ids_no_copy_required(self):
+        reply = {
+            'objectType': 'note',
+            'id': 'fake:reply',
+            'inReplyTo': 'fake:post',
+        }
+        activity = {
+            'objectType': 'activity',
+            'id': 'fake:activity',
+            'object': 'fake:post',
+        }
+        for obj in (
+                reply,
+                {**reply, 'inReplyTo': {'id': 'fake:post', 'url': 'http://po.st'}},
+                {**activity, 'verb': 'post', 'object': reply},
+                {**activity, 'verb': 'like'},
+                {**activity, 'verb': 'share'},
+                {**activity, 'verb': 'flag'},
+                {**activity, 'verb': 'delete'},
+                {**activity, 'verb': 'undo', 'object': {
+                    **activity,
+                    'id': 'fake:like',
+                    'verb': 'like',
+                }},
+                # malformed, references its own id
+                {**reply, 'inReplyTo': 'fake:reply'},
+                {**activity, 'verb': 'undo', 'object': {**activity, 'verb': 'like'}},
+                {**activity, 'verb': 'delete', 'object': 'fake:activity'},
+        ):
+            for proto in ATProto, Nostr, Farcaster:
+                with self.subTest(obj=obj, proto=proto.LABEL):
+                    with self.assertRaises(ValueError):
+                        proto.translate_ids(obj)
+
+    def test_translate_ids_no_copy_multiple(self):
+        """If we can translate at least one id, drop the ones that we can't."""
+        uri = 'at://did:plc:abc/app.bsky.feed.post/123'
+        self.store_object(id='fake:bridged', source_protocol='fake',
+                          copies=[Target(uri=uri, protocol='atproto')])
+
+        self.assert_equals({
+            'objectType': 'note',
+            'id': 'fake:reply',
+            'inReplyTo': uri,
+        }, ATProto.translate_ids({
+            'objectType': 'note',
+            'id': 'fake:reply',
+            'inReplyTo': ['fake:post', 'fake:bridged'],
+        }))
+
+        self.assert_equals({
+            'objectType': 'activity',
+            'verb': 'flag',
+            'id': 'fake:flag',
+            'object': uri,
+        }, ATProto.translate_ids({
+            'objectType': 'activity',
+            'verb': 'flag',
+            'id': 'fake:flag',
+            'object': ['fake:post', 'fake:bridged'],
+        }))
+
+    def test_translate_ids_no_copy_optional(self):
+        uri = 'at://did:plc:abc/app.bsky.feed.post/123'
+        self.store_object(id='fake:bridged', source_protocol='fake',
+                          copies=[Target(uri=uri, protocol='atproto')])
+
+        # quoted posts. fall back to id if there's no url
+        self.assert_equals({
+            'objectType': 'note',
+            'id': 'fake:post',
+            'attachments': [
+                {'objectType': 'note', 'url': 'http://quoted/1'},
+                {'objectType': 'note', 'url': 'fake:quoted-2'},
+            ],
+        }, ATProto.translate_ids({
+            'objectType': 'note',
+            'id': 'fake:post',
+            'attachments': [
+                {'objectType': 'note', 'id': 'fake:quoted-1', 'url': 'http://quoted/1'},
+                {'objectType': 'note', 'id': 'fake:quoted-2'},
+            ],
+        }))
+
+        # the shared post's own parent isn't bridged, but it is
+        self.assert_equals({
+            'objectType': 'activity',
+            'verb': 'share',
+            'id': 'fake:share',
+            'object': {
+                'objectType': 'note',
+                'id': uri,
+            },
+        }, ATProto.translate_ids({
+            'objectType': 'activity',
+            'verb': 'share',
+            'id': 'fake:share',
+            'object': {
+                'objectType': 'note',
+                'id': 'fake:bridged',
+                'inReplyTo': 'fake:post',
+            },
+        }))
+
     def test_translate_ids_copies(self):
         self.store_object(id='fake:post',
                           copies=[Target(uri='other:post', protocol='other')])

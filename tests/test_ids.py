@@ -674,7 +674,7 @@ class IdsTest(TestCase):
              ATProto, 'at://did:plc:123/app.bsky.feed.post/456'),
             (ATProto, 'https://bsky.app/profile/did:plc:123/post/456',
              ATProto, 'at://did:plc:123/app.bsky.feed.post/456'),
-            (ATProto, 'did:plc:x', Nostr, 'did:plc:x'),
+            (ATProto, 'did:plc:x', Nostr, None),
             # ui: ids aren't owned by the author's protocol, but we still
             # translate them, always from fed.brid.gy
             (ATProto, 'ui:my-note',
@@ -684,7 +684,7 @@ class IdsTest(TestCase):
             (Fake, 'fake:post', ATProto, 'at://did:plc:abc/fa/post'),
             (Fake, 'fake:post', Fake, 'fake:post'),
             (Fake, 'fake:post', Web, 'https://fa.brid.gy/convert/web/fake:post'),
-            (Fake, 'fake:other-post', Nostr, 'fake:other-post'),
+            (Fake, 'fake:other-post', Nostr, None),
             (Web, 'http://po.st', ActivityPub, 'http://localhost/r/http://po.st'),
             (Web, 'http://localhost/po/st', ActivityPub, 'http://localhost/po/st'),
             (Web, 'https://fed.brid.gy/x', ActivityPub, 'https://fed.brid.gy/x'),
@@ -696,13 +696,13 @@ class IdsTest(TestCase):
              'https://fc.brid.gy/convert/web/farcaster://123/0xabc'),
             (Farcaster, 'farcaster://123/0xabc', ActivityPub,
              'https://fc.brid.gy/convert/ap/farcaster://123/0xabc'),
-            (Farcaster, 'farcaster://123/0xabc', ATProto, 'farcaster://123/0xabc'),
-            (Farcaster, 'farcaster://123/0xabc', Nostr, 'farcaster://123/0xabc'),
-            (Web, 'http://po.st', Farcaster, 'http://po.st'),
+            (Farcaster, 'farcaster://123/0xabc', ATProto, None),
+            (Farcaster, 'farcaster://123/0xabc', Nostr, None),
+            (Web, 'http://po.st', Farcaster, None),
 
             (Nostr, 'nostr:456', ActivityPub,
              'https://nostr.brid.gy/convert/ap/nostr:456'),
-            (Nostr, 'nostr:456', ATProto, 'nostr:456'),
+            (Nostr, 'nostr:456', ATProto, None),
             (Nostr, 'nostr:456', Web, 'https://nostr.brid.gy/convert/web/nostr:456'),
 
             # bridged AP ids back to native ids
@@ -818,7 +818,7 @@ class IdsTest(TestCase):
         self.store_object(id='fake:post', source_protocol='fake',
                           our_as1=EXTERNAL_POST)
 
-        self.assertEqual('fake:post', translate_object_id(
+        self.assertIsNone(translate_object_id(
             id='fake:post', from_=Fake, to=ATProto))
         self.assertEqual('https://fa.brid.gy/convert/ap/fake:post',
                          translate_object_id(id='fake:post', from_=Fake,
@@ -871,7 +871,7 @@ class IdsTest(TestCase):
         self.assertEqual([], ExplicitFake.fetched)
 
     def test_translate_object_id_external_no_object(self):
-        self.assertEqual('fake:post', translate_object_id(
+        self.assertIsNone(translate_object_id(
             id='fake:post', from_=Fake, to=ATProto, external=True))
 
     def test_translate_id(self):
