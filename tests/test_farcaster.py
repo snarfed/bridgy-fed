@@ -285,6 +285,29 @@ cast_add_body {
 }
 """)], Farcaster.convert(obj))
 
+    def test_convert_quote_not_bridged(self, _):
+        self.store_object(id='fake:post', source_protocol='fake',
+                          our_as1={'objectType': 'note', 'author': 'fake:bob'})
+        obj = Object(id='fake:quote', source_protocol='fake', our_as1={
+            'objectType': 'note',
+            'author': 'farcaster://123',
+            'content': 'I hereby quote',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:post',
+                'url': 'http://fake/post',
+            }],
+        })
+        self.assertEqual([message("""
+type: MESSAGE_TYPE_CAST_ADD
+cast_add_body {
+  text: "I hereby quote"
+  embeds {
+    url: "http://fake/post"
+  }
+}
+""")], Farcaster.convert(obj))
+
     def test_convert_actor_multiple_user_data(self, _):
         obj = Object(id='farcaster://123', source_protocol='ui', our_as1={
             'objectType': 'person',

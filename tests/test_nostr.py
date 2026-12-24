@@ -713,6 +713,28 @@ class NostrTest(TestCase):
         self.assertIsNone(obj.nostr)
         self.assertEqual([], obj.copies)
 
+    def test_convert_quote_not_bridged(self):
+        self.store_object(id='fake:post', source_protocol='fake',
+                          our_as1={'objectType': 'note', 'author': 'fake:bob'})
+        obj = Object(id='fake:quote', source_protocol='fake', our_as1={
+            'objectType': 'note',
+            'author': 'fake:user',
+            'content': 'I hereby quote',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:post',
+                'url': 'http://fake/post',
+            }],
+        })
+
+        self.assert_equals({
+            'kind': KIND_NOTE,
+            'pubkey': PUBKEY,
+            'content': 'I hereby quote\n\nhttp://fake/post',
+            'created_at': NOW_TS,
+            'tags': [['proxy', 'fake:quote', 'fake']],
+        }, Nostr.convert(obj, from_user=self.user), ignore=['id', 'sig'])
+
     def test_send_rejected_by_relay(self):
         obj = Object(id='fake:note', our_as1={
             'objectType': 'note',
