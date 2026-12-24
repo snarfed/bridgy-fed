@@ -1786,7 +1786,11 @@ class ObjectTest(TestCase):
 
     def test_check_owner_ownerless(self):
         obj = Object(id='fake:foo', source_protocol='fake', our_as1={'foo': 'bar'})
-        obj.check_owner('fake:eve')
+
+        with self.assertRaises(Forbidden):
+            obj.check_owner('fake:eve')
+
+        obj.check_owner(common.PRIMARY_DOMAIN)
 
     def test_get_or_create_auth_check_normalize_profile_id(self):
         Object(id='https://www.foo.com', source_protocol='web',

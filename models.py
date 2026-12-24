@@ -1953,9 +1953,10 @@ class Object(AddRemoveMixin, StringIdModel):
     def check_owner(self, authed_as):
         """Checks that a user is allowed to modify this object.
 
-        Implements basic authorization for creates, updates, and deletes. If this
-        object has owners, from :func:`granary.as1.get_owners`, ``authed_as``
-        must be one of them. Actor objects are also owned by themselves.
+        Implements basic authorization for creates, updates, and deletes.
+        ``authed_as`` must be one of this object's owners, from
+        :func:`granary.as1.get_owners`. Actor objects are also owned by themselves.
+        Objects with data but no owners can only be modified by Bridgy Fed itself.
 
         https://www.w3.org/wiki/ActivityPub/Primer/Authentication_Authorization
 
@@ -1975,17 +1976,13 @@ class Object(AddRemoveMixin, StringIdModel):
         if self.type in as1.ACTOR_TYPES:
             owners.append(self.key.id())
 
-        if not owners:
-            logger.warning(f'Allowing {authed_as} to modify ownerless {self.type} {self.key.id()}')
-            return
-
         user_id = ids.normalize_user_id(id=authed_as, proto=proto)
         profile_id = ids.profile_id(id=authed_as, proto=proto)
         if (user_id not in owners and profile_id not in owners
                 and authed_as not in (PRIMARY_DOMAIN,) + PROTOCOL_DOMAINS):
             report_error("Auth: Object: authed_as doesn't match owner",
-                         user=f'{user_id} {profile_id} authed_as {authed_as} owners {owners}')
-            error(f"authed user {authed_as} ({user_id} {profile_id}) isn't object owner {owners}",
+                         user=f'{self.type} {self.key.id()} {user_id} {profile_id} authed_as {authed_as} owners {owners}')
+            error(f"authed user {authed_as} ({user_id} {profile_id}) isn't {self.type} {self.key.id()} owner {owners}",
                   status=403)
 
     @classmethod
