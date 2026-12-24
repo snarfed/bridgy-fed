@@ -273,14 +273,11 @@ def admin_object(id):
 
     bridged_ids = {}
     for to_proto in ATProto, ActivityPub, Nostr, Farcaster:
-        if to_proto == proto:
-            continue
-        elif to_proto.HAS_COPIES:
-            if copy := obj.get_copy(to_proto):
-                bridged_ids[to_proto] = copy
-        elif proto and user and user.is_enabled(to_proto):
-            bridged_ids[to_proto] = ids.translate_object_id(
-                id=obj.key.id(), from_=proto, to=to_proto)
+        if (proto and to_proto != proto
+                and (to_proto.HAS_COPIES or (user and user.is_enabled(to_proto)))):
+            if bridged_id := ids.translate_object_id(id=obj.key.id(), from_=proto,
+                                                     to=to_proto):
+                bridged_ids[to_proto] = bridged_id
 
     return render(
         'admin_object.html',

@@ -431,6 +431,22 @@ hi
             'farcaster://123/0xabc',
         ], re.findall(r'<code class="id">(.+?)</code>', resp.get_data(as_text=True)))
 
+    def test_object_bridged_ids_object_is_copy(self):
+        self.store_object(id='https://inst/post', source_protocol='activitypub',
+                          copies=[Target(protocol='atproto',
+                                         uri='at://did:plc:alice/app.bsky.feed.post/123')],
+                          our_as1={'objectType': 'note', 'content': 'hi'})
+        self.store_object(id='at://did:plc:alice/app.bsky.feed.post/123',
+                          source_protocol='atproto', users=[self.user.key],
+                          our_as1={'objectType': 'note', 'content': 'hi'})
+
+        resp = self.client.get(
+            '/admin/object/at://did:plc:alice/app.bsky.feed.post/123')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(
+            ['at://did:plc:alice/app.bsky.feed.post/123'],
+            re.findall(r'<code class="id">(.+?)</code>', resp.get_data(as_text=True)))
+
     def test_object_farcaster(self):
         msgs = [
             user_data_message(456, 'USER_DATA_TYPE_DISPLAY', 'Alice'),
