@@ -592,17 +592,6 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
             id = unwrap(id)
             from_ = domain_proto
 
-    # internal objects have to be on the same domain as their author's actor id, or
-    # Mastodon and other fedi servers reject Creates for them, so we serve them from
-    # the author's subdomain, falling back to fed.brid.gy if we don't know them.
-    wrap_proto = from_
-    wrap_user_id = None
-    if UIProtocol.owns_id(id):
-        obj = models.Object.get_by_id(re.sub(r'#bridgy-fed-[^#]*$', '', id))
-        wrap_proto = (obj.owner_protocol() if obj else None) or owner or UIProtocol
-        if obj and obj.users:
-            wrap_user_id = obj.users[0].id()
-
     if (from_.owns_id(id) is False
             and from_ != UIProtocol and not UIProtocol.owns_id(id)):
         return id
@@ -641,6 +630,27 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
     if from_ == to:
         return id
 
+    # if this is a copy, switch to translating the original
+    if from_.LABEL in COPIES_PROTOCOLS:
+        if orig_key := models.get_original_object_key(id):
+            orig = orig_key.get()
+            orig_proto = models.PROTOCOLS.get(orig.source_protocol) if orig else None
+            if not orig_proto or orig_proto == to:
+                return orig_key.id()
+            id = orig_key.id()
+            from_ = orig_proto
+
+    # internal objects have to be on the same domain as their author's actor id, or
+    # Mastodon and other fedi servers reject Creates for them, so we serve them from
+    # the author's subdomain, falling back to fed.brid.gy if we don't know them.
+    wrap_proto = from_
+    wrap_user_id = None
+    if UIProtocol.owns_id(id):
+        obj = models.Object.get_by_id(re.sub(r'#bridgy-fed-[^#]*$', '', id))
+        wrap_proto = (obj.owner_protocol() if obj else None) or owner or UIProtocol
+        if obj and obj.users:
+            wrap_user_id = obj.users[0].id()
+
     obj = None
     if to.LABEL in COPIES_PROTOCOLS or external:
         obj = from_.load(id, remote=False)
@@ -648,10 +658,6 @@ def translate_object_id(*, id, from_, to, owner=None, external=False):
     if obj and to.LABEL in COPIES_PROTOCOLS:
         if copy := obj.get_copy(to):
             return copy
-
-    if from_.LABEL in COPIES_PROTOCOLS:
-        if orig := models.get_original_object_key(id):
-            return orig.id()
 
     if external and obj and (external_id := obj.get_external_id(to, remote=False)):
         author_id = as1.get_owner(obj.as1)

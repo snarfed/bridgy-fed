@@ -737,6 +737,43 @@ class IdsTest(TestCase):
                 self.assertEqual(expected, translate_object_id(
                     id=id, from_=from_, to=to))
 
+    def test_translate_object_id_copy_original_in_other_protocol(self):
+        self.store_object(id='https://inst/post', source_protocol='activitypub', copies=[
+            Target(uri='at://did:plc:abc/ap/post', protocol='atproto'),
+            Target(uri=NOSTR_ID_1, protocol='nostr')])
+        self.store_object(id=NOSTR_ID_3, source_protocol='nostr', copies=[
+            Target(uri='at://did:plc:abc/no/post', protocol='atproto')])
+        alice = self.make_user('fake:alice', cls=Fake)
+        self.store_object(id='ui:post', source_protocol='ui', users=[alice.key], copies=[
+            Target(uri='at://did:plc:abc/ui/post', protocol='atproto')])
+
+        for id, to, expected in [
+            ('at://did:plc:abc/ap/post', ActivityPub, 'https://inst/post'),
+            ('at://did:plc:abc/ap/post', Nostr, NOSTR_ID_1),
+            ('at://did:plc:abc/ap/post', Farcaster, None),
+            ('at://did:plc:abc/ap/post',
+             Web, 'https://ap.brid.gy/convert/web/https://inst/post'),
+            ('at://did:plc:abc/no/post', Nostr, NOSTR_ID_3),
+            ('at://did:plc:abc/no/post',
+             ActivityPub, f'https://nostr.brid.gy/convert/ap/{NOSTR_ID_3}'),
+            ('at://did:plc:abc/ui/post',
+             ActivityPub, 'https://fa.brid.gy/convert/ap/ui:post'),
+        ]:
+            with self.subTest(id=id, to=to.LABEL):
+                self.assertEqual(expected, translate_object_id(
+                    id=id, from_=ATProto, to=to))
+
+    def test_translate_object_id_copies_of_each_other(self):
+        self.store_object(id='at://did:plc:abc/x/1', source_protocol='atproto', copies=[
+            Target(uri=NOSTR_ID_1, protocol='nostr')])
+        self.store_object(id=NOSTR_ID_1, source_protocol='nostr', copies=[
+            Target(uri='at://did:plc:abc/x/1', protocol='atproto')])
+
+        self.assertEqual(
+            f'https://nostr.brid.gy/convert/ap/{NOSTR_ID_1}',
+            translate_object_id(id='at://did:plc:abc/x/1', from_=ATProto,
+                                to=ActivityPub))
+
     def test_translate_object_id_ui_uses_authors_subdomain(self):
         # ui: ids have to be on the same domain as their author's actor id, or
         # Mastodon rejects Creates for them:
