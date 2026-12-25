@@ -146,8 +146,8 @@ Authentication and authorization:
 * **C1: Inbound signatures.** We verify ActivityPub HTTP signatures, both [draft-cavage](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12) and [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) (`ActivityPub.authed_user_for_request`), and Nostr event signatures (`nostr_hub`). For Bluesky and Farcaster, we trust our relay and hub instead (AUTH-3, AUTH-4). (I1, AUTH-1, KEY-6)
 * **C2: Actor is the authenticated identity.** `Protocol.receive` rejects any activity whose actor isn't the authenticated identity, unless it's internal. (I1, AUTH-1)
 * **C3: Internal requests.** Only tasks authenticated as Bridgy Fed itself or one of its protocol domains are internal (`receive_task`). Task and cron handlers only accept requests from Cloud Tasks and App Engine cron (`cloud_tasks_only`). That check relies on App Engine stripping `X-AppEngine-*` headers from external requests, so these handlers are only served by our App Engine services, never the Cloud Run frontend, which doesn't strip them. (I2, AUTH-6, ADM-4)
-* **C4: Owner check.** `Object.check_owner` checks that CRUD operations are authenticated as the owner of the object that they're creating, updating, or deleting. (I3)
-* **C5: Every object has an owner.** We don't store objects without an owner (`Object._pre_put_hook`). (I3, AUTH-8)
+* **C4: Owner check.** `Object.check_owner` checks that CRUD operations are authenticated as the owner of the object that they're creating, updating, or deleting. It denies changes to existing objects that have no owner. (I3, AUTH-8)
+* **C5: Every object has an owner.** We don't store fetched objects without an owner (`Protocol.load`), and we report an error if any other code path stores one (`Object._pre_put_hook`). (I3, AUTH-8)
 * **C6: Fetched id check.** `Protocol.load` requires each fetched object's own native id to match the id we fetched. For `Web` and `ActivityPub` objects, if we get a different id, we re-fetch it from that id if it's on the same domain (origin). (I6, AUTH-2)
 * **C7: One web account per domain**, subject to the [Public Suffix List](https://publicsuffix.org/). (I6, AUTH-7)
 * **C8: Public content only.** We drop non-public activities (`Protocol.check_supported`). We do handle DMs to/from the bot users, but we don't store them (`Object._pre_put_hook` etc).
@@ -370,7 +370,7 @@ Currently none.
 * **AUTH-7:** Webmention source abuse: redirect chains, fragments, shared hosts.  
   *Mitigated:* C7.
 * **AUTH-8:** Objects with no owner, ie no author or actor, which would let anyone modify them (I3).  
-  *Mitigated:* We backfilled owners into existing objects, and we no longer store ownerless objects (C4, C5).
+  *Mitigated:* We backfilled owners into existing objects, we don't store fetched objects without owners, and we deny changes to any ownerless object that does get stored (C4, C5).
 * **AUTH-9:** `Object.copies` injection via forged id.  
   *Mitigated:* C6.
 * **AUTH-10:** Cross-repo copy injection via `bskyPostRef`.  

@@ -1877,7 +1877,8 @@ class Object(AddRemoveMixin, StringIdModel):
         * Strip @context from as2 (we don't do LD) to save disk space
         * Block storing DMs, since they may contain secrets (eg passwords)
         * Require DIDs to have their DID docs in raw
-        * Log objects without owners, since :meth:`check_owner` can't authorize them
+        * Report objects without owners to Error Reporting, since :meth:`check_owner`
+          can 't authorize them
         """
         self_as1 = self.as1
         id = self.key.id()
@@ -1887,7 +1888,8 @@ class Object(AddRemoveMixin, StringIdModel):
             assert self.raw, f'DID {id} has no raw'
 
         if self_as1 and not as1.get_owner(self_as1):
-            logger.warning(f'Storing ownerless {as1.object_type(self_as1)} {id}')
+            report_error('Storing ownerless object',
+                         user=f'{as1.object_type(self_as1)} {id}')
 
         if len(self.farcaster) > 1:
             for msg in self.farcaster:
