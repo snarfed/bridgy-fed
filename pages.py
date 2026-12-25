@@ -266,7 +266,15 @@ def login_to_user_key(login):
         #         return None
         #     return ActivityPub(id=actor_id).key
         case 'IndieAuth':
-            return Web(id=util.domain_from_link(login.key.id())).key
+            # only the home page proves control of the whole domain. compare the entire
+            # URL because urllib and requests disagree on hosts in some malformed
+            # URLs, eg https://a.com\@b.com
+            url = login.key.id().lower()
+            domain = util.domain_from_link(url, minimize=False)
+            if url.removeprefix('https://').removesuffix('/') == domain:
+                return Web(id=util.domain_from_link(url)).key
+            logger.warning(f"IndieAuth login {url} isn't an https home page")
+            return None
         case 'Patreon':
             return None
         case _:
@@ -363,6 +371,8 @@ def settings():
                 logged_in_user = user
             else:
                 logins_and_user_keys.append((login, user_key))
+        elif login.key == logged_in_as:
+            flash(f"Couldn't log in as {login.user_display_name()}. If it's a web site, use its https:// home page.")
 
     loaded = get_multi(key for _, key in logins_and_user_keys)
     for (login, _), user in zip(logins_and_user_keys, loaded):

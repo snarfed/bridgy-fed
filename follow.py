@@ -94,7 +94,11 @@ class FollowCallback(indieauth.Callback):
         logger.info(f'Storing indieauthed-me: {me} in session cookie')
         session['indieauthed-me'] = me
 
-        domain = util.domain_from_link(me)
+        user_key = pages.login_to_user_key(auth_entity)
+        if not user_key:
+            error(f"{me} isn't a web site's https:// home page")
+
+        domain = user_key.id()
         # Web is hard-coded here since this is IndieAuth
         user = Web.get_by_id(domain)
         if not user:
@@ -199,7 +203,11 @@ class UnfollowCallback(indieauth.Callback):
         # store login in a session cookie
         session['indieauthed-me'] = me
 
-        domain = util.domain_from_link(me)
+        user_key = pages.login_to_user_key(auth_entity)
+        if not user_key:
+            error(f"{me} isn't a web site's https:// home page")
+
+        domain = user_key.id()
         # Web is hard-coded here since this is IndieAuth
         user = Web.get_by_id(domain)
         if not user:

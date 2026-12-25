@@ -7,6 +7,7 @@ from flask import get_flashed_messages, session
 from granary import as2
 from oauth_dropins import indieauth
 from oauth_dropins.models import PkceCode
+from oauth_dropins.views import STATES_SESSION_KEY
 from webutil import util
 from webutil.testutil import requests_response
 from webutil.util import json_dumps, json_loads
@@ -63,8 +64,11 @@ UNDO_FOLLOW = {
 del UNDO_FOLLOW['object']['id']
 
 
-def store_indieauth_state(state, me='https://alice.com'):
+def store_indieauth_state(client, state, me='https://alice.com'):
     """Stores an in-progress IndieAuth flow, returns its state param."""
+    with client.session_transaction(base_url='https://fed.brid.gy/') as sess:
+        sess[STATES_SESSION_KEY] = ['my_state']
+
     return PkceCode(id='my_state', verifier='my_verifier', challenge='my_challenge',
                     auth_endpoint='http://auth/endpoint', me=me,
                     state=state).put().id()
@@ -217,7 +221,7 @@ class FollowTest(TestCase):
             requests_response('OK'),  # AP Follow to inbox
         )
 
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.check('@foo@ba.r', resp, FOLLOW, mock_get, mock_post)
@@ -241,7 +245,7 @@ class FollowTest(TestCase):
                               base_url='https://fed.brid.gy/')
         self.assertIn('No one yet', resp.get_data(as_text=True))
 
-        state = store_indieauth_state('https://ba.r/actor')
+        state = store_indieauth_state(self.client, 'https://ba.r/actor')
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
@@ -263,7 +267,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/actor'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.check('https://ba.r/actor', resp, FOLLOW, mock_get, mock_post)
@@ -283,7 +287,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/id'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -309,7 +313,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/actor'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -346,7 +350,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/actor'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -357,8 +361,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')  # indieauth
 
         self.state['state'] = '@bob.com@web.brid.gy'
-        state = store_indieauth_state(self.state['state'])
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, self.state['state'])
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
 
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
@@ -385,8 +390,9 @@ class FollowTest(TestCase):
         bob = self.make_user('bob.com', cls=Web)
 
         self.state['state'] = '@bob.com@bob.com'
-        state = store_indieauth_state(self.state['state'])
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, self.state['state'])
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
 
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
@@ -403,7 +409,7 @@ class FollowTest(TestCase):
         ]
 
         self.state['state'] = '@foo@.x'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -423,7 +429,7 @@ class FollowTest(TestCase):
             requests_response('{"error":"Public key not found"}', status=403),
         ]
 
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -445,7 +451,7 @@ class FollowTest(TestCase):
             requests_response('OK'),  # AP Follow to inbox
         )
 
-        state = store_indieauth_state('https://ba.r/@foo')
+        state = store_indieauth_state(self.client, 'https://ba.r/@foo')
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.check('https://ba.r/@foo', resp, FOLLOW, mock_get, mock_post,
@@ -461,7 +467,7 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('fake:handle:bob')
+        state = store_indieauth_state(self.client, 'fake:handle:bob')
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
@@ -492,8 +498,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('efake:bob')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, 'efake:bob')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
@@ -508,8 +515,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('fake:bob')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, 'fake:bob')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
@@ -523,8 +531,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('bob.com')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, 'bob.com')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
@@ -536,8 +545,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('asdf')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, 'asdf')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(["Couldn&#39;t find asdf"], get_flashed_messages())
@@ -547,8 +557,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('@alice.bsky.social@bsky.brid.gy')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, '@alice.bsky.social@bsky.brid.gy')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
@@ -562,8 +573,9 @@ class FollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://alice.com')
 
-        state = store_indieauth_state('https://bsky.brid.gy/ap/did:plc:alice')
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, 'https://bsky.brid.gy/ap/did:plc:alice')
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
         self.assertEqual('/web/alice.com/following', resp.headers['Location'])
         self.assertEqual(
@@ -622,8 +634,9 @@ class FollowTest(TestCase):
     def test_callback_missing_user(self, mock_get, mock_post):
         self.user.key.delete()
         mock_post.return_value = requests_response('me=https://alice.com')
-        state = store_indieauth_state(self.state['state'])
-        resp = self.client.get(f'/follow/callback?code=my_code&state={state}')
+        state = store_indieauth_state(self.client, self.state['state'])
+        resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
+                               base_url='https://fed.brid.gy/')
         self.assertEqual(400, resp.status_code)
 
     def test_callback_user_use_instead(self, mock_get, mock_post):
@@ -643,7 +656,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/actor'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
@@ -688,7 +701,7 @@ class FollowTest(TestCase):
         )
 
         self.state['state'] = 'https://ba.r/actor'
-        state = store_indieauth_state(self.state['state'])
+        state = store_indieauth_state(self.client, self.state['state'])
         resp = self.client.get(f'/follow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
 
@@ -715,6 +728,21 @@ class FollowTest(TestCase):
             'address': 'https://ba.r/actor',
         }, base_url='https://fed.brid.gy/')
         self.check('https://ba.r/actor', resp, FOLLOW, mock_get, mock_post)
+
+    def test_indieauthed_session_not_root_url(self, mock_get, mock_post):
+        for me in 'https://alice.com/~eve', r'https://eve.com\@alice.com':
+            with self.subTest(me=me):
+                with self.client.session_transaction(
+                        base_url='https://fed.brid.gy/') as sess:
+                    sess['indieauthed-me'] = me
+
+                resp = self.client.post('/follow/start', data={
+                    'me': me,
+                    'address': 'https://ba.r/actor',
+                }, base_url='https://fed.brid.gy/')
+                self.assertEqual(400, resp.status_code)
+                mock_get.assert_not_called()
+                mock_post.assert_not_called()
 
     def test_indieauthed_session_wrong_me(self, mock_get, mock_post):
         mock_get.side_effect = (
@@ -762,7 +790,7 @@ class UnfollowTest(TestCase):
             status='active',
         )
 
-        self.state = store_indieauth_state(str(self.follower.key.id()))
+        self.state = store_indieauth_state(self.client, str(self.follower.key.id()))
 
     def test_start(self, mock_get, _):
         mock_get.return_value = requests_response('')  # IndieAuth endpoint discovery
@@ -890,7 +918,7 @@ class UnfollowTest(TestCase):
         mock_get.return_value = requests_response('')
         mock_post.return_value = requests_response('me=https://eve.com')
 
-        state = store_indieauth_state(str(self.follower.key.id()),
+        state = store_indieauth_state(self.client, str(self.follower.key.id()),
                                       me='https://eve.com')
         resp = self.client.get(f'/unfollow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
@@ -940,7 +968,7 @@ class UnfollowTest(TestCase):
             requests_response('OK'),  # AP Undo Follow to inbox
         )
 
-        state = store_indieauth_state(str(self.follower.key.id()))
+        state = store_indieauth_state(self.client, str(self.follower.key.id()))
         resp = self.client.get(f'/unfollow/callback?code=my_code&state={state}',
                                base_url='https://fed.brid.gy/')
         self.assertEqual(302, resp.status_code)
@@ -1018,6 +1046,21 @@ class UnfollowTest(TestCase):
             'key': self.follower.key.id(),
         }, base_url='https://fed.brid.gy/')
         self.check(resp, UNDO_FOLLOW, mock_get, mock_post)
+
+    def test_indieauthed_session_not_root_url(self, mock_get, mock_post):
+        for me in 'https://alice.com/~eve', r'https://eve.com\@alice.com':
+            with self.subTest(me=me):
+                with self.client.session_transaction(
+                        base_url='https://fed.brid.gy/') as sess:
+                    sess['indieauthed-me'] = me
+
+                resp = self.client.post('/unfollow/start', data={
+                    'me': me,
+                    'key': self.follower.key.id(),
+                }, base_url='https://fed.brid.gy/')
+                self.assertEqual(400, resp.status_code)
+                mock_get.assert_not_called()
+                mock_post.assert_not_called()
 
     def test_indieauthed_session_wrong_me(self, mock_get, mock_post):
         mock_get.side_effect = (

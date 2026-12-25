@@ -202,6 +202,28 @@ class PagesTest(TestCase):
         login = IndieAuth.get_by_id('https://alice.com')
         self.assertEqual(Web(id='alice.com').key, login_to_user_key(login))
 
+    def test_login_to_user_key_indieauth_root_urls(self):
+        for id in ('https://alice.com/', 'https://Alice.com/',
+                   'https://www.alice.com/'):
+            with self.subTest(id=id):
+                self.assertEqual(Web(id='alice.com').key,
+                                 login_to_user_key(IndieAuth(id=id)))
+
+    def test_login_to_user_key_indieauth_not_root_url(self):
+        for id in (
+                'http://alice.com/',
+                'https://alice.com/~eve',
+                'https://alice.com//',
+                'https://alice.com/?eve',
+                'https://alice.com?url=https://eve.com/',
+                'https://alice.com:8443/',
+                'https://eve@alice.com/',
+                # urllib.parse thinks this is alice.com, but requests fetches eve.com
+                r'https://eve.com\@alice.com',
+        ):
+            with self.subTest(id=id):
+                self.assertIsNone(login_to_user_key(IndieAuth(id=id)))
+
     @skip
     @patch.object(util.session, 'get', return_value=requests_response(status=404))
     def test_login_to_user_key_threads_not_found(self, mock_get):
