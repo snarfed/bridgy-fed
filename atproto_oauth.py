@@ -292,7 +292,8 @@ class PushedAuthorizationRequest(rfc9126.PushedAuthorizationRequest):
         # TODO: request_uris are single use per RFC 9126, but we look this up
         # again after the user's login round trip, so we can't just delete it
         # here. it does expire at least.
-        return memcache.pickle_memcache.get(memcache.key(request_uri))
+        if request_uri.startswith(PushedAuthorizationEndpoint.REQUEST_URI_PREFIX + ':'):
+            return memcache.pickle_memcache.get(memcache.key(request_uri))
 
     def handle_request_uri_data(self, request_uri_data, server, request):
         if request.payload.client_id != request_uri_data.get('client_id'):

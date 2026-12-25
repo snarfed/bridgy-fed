@@ -27,6 +27,7 @@ import atproto_oauth
 import common
 from flask_app import app
 from models import Target
+import memcache
 import oauth_server
 from web import Web
 
@@ -273,6 +274,21 @@ class ATProtoOAuthTest(TestCase):
     def test_authorize_unknown_request_uri(self, _):
         qs = urlencode({'client_id': CLIENT_ID,
                         'request_uri': 'urn:ietf:params:oauth:request_uri:nope'})
+        resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
+                               base_url='https://fed.brid.gy/')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_request_uri', resp.json['error'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_authorize_request_uri_other_memcache_key(self, _):
+        """request_uri should only be able to read pushed requests."""
+        pushed = memcache.pickle_memcache.get(
+            memcache.key(self.par().json['request_uri']))
+        self.assertEqual(CLIENT_ID, pushed['client_id'])
+        memcache.pickle_memcache.set(memcache.key('other'), pushed)
+
+        qs = urlencode({'client_id': CLIENT_ID, 'request_uri': 'other'})
         resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
                                base_url='https://fed.brid.gy/')
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
