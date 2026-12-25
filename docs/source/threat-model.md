@@ -152,7 +152,7 @@ Authentication and authorization:
 * **C7: One web account per domain**, subject to the [Public Suffix List](https://publicsuffix.org/). (I6, AUTH-7)
 * **C8: Public content only.** We drop non-public activities (`Protocol.check_supported`). We do handle DMs to/from the bot users, but we don't store them (`Object._pre_put_hook` etc).
 * **C26: SSL required for web page fetches.** Web site domains are their identity, so we use SSL as authentication for web sites when we fetch their posts and feeds.
-* **C30: Same-domain ActivityPub activities.** Our ActivityPub inbox rejects activities whose id or object id is on a different domain than their actor. (I1, I6, AUTH-1)
+* **C30: Same-domain ActivityPub activities.** Our ActivityPub inbox rejects activities whose id or object id is on a different domain than their actor. Likewise, when we fetch a user's outbox, we skip objects that aren't by that user or are on a different domain (`mastodon_api.fetch_outbox`). (I1, I6, AUTH-1)
 * **C31: Move and migration aliases.** We only accept an inbound `Move` if the target actor, refetched, lists the source actor in its `alsoKnownAs` (`Protocol.handle_move`). Likewise, we only migrate a bridged account out to an ActivityPub account that lists it in its `alsoKnownAs` (`ActivityPub.check_can_migrate_out`). (I7, LIFE-7)
 * **C32: Account settings.** Settings pages require a logged in session for the account they modify (`pages.require_login`). Custom handles must resolve to the user's DID before we update PLC (`ATProto.set_username`). (I7)
 

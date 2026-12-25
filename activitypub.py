@@ -2136,6 +2136,7 @@ def inbox(protocol=None, id=None):
             error(f"Bridgy Fed for ActivityPub doesn't support {type} {inner_type} yet: {json_dumps(activity, indent=2)}", status=204)
 
     # check actor, authz actor's domain against activity and object ids
+    # (this logic is duplicated in mastodon_api.fetch_outbox)
     # https://github.com/snarfed/bridgy-fed/security/advisories/GHSA-37r7-jqmr-3472
     actor = (as1.get_object(activity, 'actor')
              or as1.get_object(activity, 'attributedTo'))

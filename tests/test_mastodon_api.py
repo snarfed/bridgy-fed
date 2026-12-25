@@ -53,6 +53,11 @@ DID_DOC = {
     'alsoKnownAs': ['at://han.dull'],
 }
 
+OUTBOX_NOTE = {
+    **NOTE_OBJECT,
+    'attributedTo': 'https://mas.to/users/foo',
+}
+
 BLOB_CID = 'bafkreienspp4shecijw6syyhcabwei4bquias7zx6hlldbr5ckz55r2evq'
 BLOB_URL = f'https://some.pds/xrpc/com.atproto.sync.getBlob?did=did:plc:user&cid={BLOB_CID}'
 
@@ -956,7 +961,7 @@ class MastodonApiTest(TestCase):
         '@context': as2.CONTEXT,
         'type': 'OrderedCollection',
         'id': 'https://mas.to/users/foo/outbox',
-        'orderedItems': [NOTE],
+        'orderedItems': [{**NOTE, 'object': OUTBOX_NOTE}],
     }, content_type=as2.CONTENT_TYPE))
     def test_accounts_statuses_fetches_outbox(self, mock_get):
         self.make_user('https://mas.to/users/foo', cls=ActivityPub,
@@ -972,7 +977,7 @@ class MastodonApiTest(TestCase):
         self.assertIsNone(Object.get_by_id('https://mas.to/users/foo/outbox'))
 
         obj = Object.get_by_id('http://mas.to/note/id')
-        self.assert_equals(NOTE_OBJECT, obj.as2, ignore=['@context'])
+        self.assert_equals(OUTBOX_NOTE, obj.as2, ignore=['@context'])
         self.assertEqual('activitypub', obj.source_protocol)
         self.assertEqual([ActivityPub(id='https://mas.to/users/foo').key], obj.users)
 
@@ -987,7 +992,7 @@ class MastodonApiTest(TestCase):
             '@context': as2.CONTEXT,
             'type': 'OrderedCollectionPage',
             'id': 'https://mas.to/users/foo/outbox?page=true',
-            'orderedItems': [NOTE],
+            'orderedItems': [{**NOTE, 'object': OUTBOX_NOTE}],
         }, content_type=as2.CONTENT_TYPE),
     ])
     def test_accounts_statuses_fetches_outbox_first_page(self, mock_get):
@@ -998,10 +1003,44 @@ class MastodonApiTest(TestCase):
         self.assertEqual(200, resp.status_code, resp.json)
         self.assertEqual(1, len(resp.json))
         self.assertEqual('☕ just a normal post', resp.json[0]['content'])
-        self.assert_equals(NOTE_OBJECT, Object.get_by_id('http://mas.to/note/id').as2,
+        self.assert_equals(OUTBOX_NOTE, Object.get_by_id('http://mas.to/note/id').as2,
                            ignore=['@context'])
         self.assertIsNone(Object.get_by_id('https://mas.to/users/foo/outbox'))
         self.assertIsNone(Object.get_by_id('https://mas.to/users/foo/outbox?page=true'))
+
+    @patch.object(util.session, 'get', return_value=requests_response({
+        '@context': as2.CONTEXT,
+        'type': 'OrderedCollection',
+        'id': 'https://mas.to/users/foo/outbox',
+        'orderedItems': [{
+            **OUTBOX_NOTE,
+            'id': 'https://mas.to/other-author',
+            'attributedTo': 'https://mas.to/users/bar',
+        }, {
+            **NOTE_OBJECT,
+            'id': 'https://mas.to/no-author',
+        }, {
+            **OUTBOX_NOTE,
+            'id': 'https://other.example/other-domain',
+        }, {
+            **OUTBOX_NOTE,
+            'id': 'https://other.example/other-domain-and-author',
+            'attributedTo': 'https://other.example/bar',
+        }],
+    }, content_type=as2.CONTENT_TYPE))
+    def test_accounts_statuses_outbox_skips_unauthorized(self, mock_get):
+        self.make_user('https://mas.to/users/foo', cls=ActivityPub,
+                       obj_as2={'outbox': 'https://mas.to/users/foo/outbox'})
+
+        resp = self.get('/api/v1/accounts/https://mas.to/users/foo/statuses')
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual([], resp.json)
+        mock_get.assert_called_once()
+
+        for id in ('https://mas.to/other-author', 'https://mas.to/no-author',
+                   'https://other.example/other-domain',
+                   'https://other.example/other-domain-and-author'):
+            self.assertIsNone(Object.get_by_id(id))
 
     @patch.object(util.session, 'get', return_value=requests_response(status=404))
     def test_accounts_statuses_outbox_fetch_fails(self, _):

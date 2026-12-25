@@ -643,6 +643,8 @@ def load_object(id):
 def fetch_outbox(user):
     """Fetches, stores, and returns the posts in a user's ActivityPub outbox.
 
+    Skips objects that aren't by ``user`` or aren't on the same domain.
+
     Args:
       user (models.User)
 
@@ -668,7 +670,15 @@ def fetch_outbox(user):
         if not isinstance(item, dict) or not (id := item.get('id')):
             continue
 
-        obj = Object.get_or_create(id, authed_as=user.key.id(), users=[user.key],
+        # check owner and id origin. (this logic is duplicated in activitypub.inbox)
+        user_id = user.key.id()
+        owner = as1.get_owner(as2.to_as1(item))
+        if (owner != user_id
+                or util.domain_from_link(id) != util.domain_from_link(user_id)):
+            logger.info(f'Skipping {id} , owner {owner} is not {user_id} or on a different domain')
+            continue
+
+        obj = Object.get_or_create(id, authed_as=user_id, users=[user.key],
                                    as2=item, source_protocol=ActivityPub.LABEL)
         if obj.type in STATUS_AS1_TYPES:
             objects.append(obj)
