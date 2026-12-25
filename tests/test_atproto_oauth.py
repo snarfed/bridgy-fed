@@ -732,6 +732,31 @@ app.example
                         redirect_uri='https://evil.example/steal')
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
 
+    @patch.object(util.session, 'get',
+                  side_effect=AssertionError('should not fetch anything'))
+    def test_localhost_client_invalid_redirect_uri_rejected(self, _):
+        # browsers go to evil.example, urllib parses the host as 127.0.0.1
+        redirect_uri = r'http://evil.example\@127.0.0.1/'
+        resp = self.par(client_id='http://localhost', redirect_uri=redirect_uri)
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual({
+            'error': 'invalid_request',
+            'error_description': 'Invalid redirect_uri http://evil.example%5C@127.0.0.1/',
+        }, resp.json)
+
+        client_id = 'http://localhost?' + urlencode({'redirect_uri': redirect_uri})
+        resp = self.par(client_id=client_id, redirect_uri=redirect_uri)
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **CLIENT_METADATA,
+        'redirect_uris': [r'https://evil.example\@app.example/callback'],
+    })))
+    def test_client_invalid_redirect_uri_rejected(self, _):
+        resp = self.par(redirect_uri=r'https://evil.example\@app.example/callback')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_client_metadata_document', resp.json['error'])
+
     @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
         **{k: v for k, v in CLIENT_METADATA.items() if k != 'application_type'},
         'redirect_uris': ['http://app.example/callback'],

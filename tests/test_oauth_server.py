@@ -219,10 +219,42 @@ class ProxyTest(TestCase):
         })
         self.assertEqual(400, self.token(token).status_code)
 
+    def test_valid_redirect_uri(self):
+        for uri in (
+            'https://app.example',
+            'https://app.example/callback?x=y@z',
+            'http://localhost:8080/callback',
+            'http://127.0.0.1/',
+            'http://[::1]:1234/',
+            'my-app://callback',
+            'com.example.App:/callback',
+            'urn:ietf:wg:oauth:2.0:oob',
+        ):
+            with self.subTest(uri=uri):
+                self.assertTrue(oauth_server.valid_redirect_uri(uri))
 
-class GranarySourceForTest(TestCase):
+        for uri in (
+            # browsers go to evil.example, urllib parses these differently
+            r'https://evil.example\@good.example/',
+            r'https://good.example\.evil.example/',
+            'https:evil.example',
+            'https:/evil.example/',
+            'https:///evil.example/',
+            'HTTPS://evil.example/',
+            ' https://evil.example/',
+            'https://good.example@evil.example/',
+            'https://good.example:pw@evil.example/',
+            'https://[evil.example/',
+            r'my-app:\\evil.example',
+            '//evil.example/',
+            '/callback',
+            'evil.example',
+            '',
+        ):
+            with self.subTest(uri=uri):
+                self.assertFalse(oauth_server.valid_redirect_uri(uri))
 
-    def test_bluesky(self):
+    def test_granary_source_for_bluesky(self):
         self.store_object(id='did:plc:user', raw=DID_DOC)
         user = self.make_user('did:plc:user', cls=ATProto)
         BlueskyAuth(id='did:plc:user', pds_url='https://some.pds/',
@@ -239,7 +271,7 @@ class GranarySourceForTest(TestCase):
     @patch('oauth_dropins.bluesky.oauth_client_for_pds',
            return_value=OAuth2Client(token_endpoint='https://un/used',
                                      client_id='unused', client_secret='unused'))
-    def test_bluesky_dpop(self, mock_oauth_client_for_pds):
+    def test_granary_source_for_bluesky_dpop(self, mock_oauth_client_for_pds):
         self.store_object(id='did:plc:user', raw=DID_DOC)
         user = self.make_user('did:plc:user', cls=ATProto)
         BlueskyAuth(id='did:plc:user', pds_url='https://some.pds/',
@@ -266,16 +298,16 @@ class GranarySourceForTest(TestCase):
             ],
         }, 'https://some.pds/')
 
-    def test_bluesky_no_auth_entity(self):
+    def test_granary_source_for_bluesky_no_auth_entity(self):
         self.store_object(id='did:plc:user', raw=DID_DOC)
         user = self.make_user('did:plc:user', cls=ATProto)
         self.assertIsNone(oauth_server.granary_source_for(user.key))
 
-    def test_unsupported_protocol(self):
+    def test_granary_source_for_unsupported_protocol(self):
         user = self.make_user('fake:alice', cls=Fake)
         self.assertIsNone(oauth_server.granary_source_for(user.key))
 
-    def test_web(self):
+    def test_granary_source_for_web(self):
         user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
@@ -285,22 +317,22 @@ class GranarySourceForTest(TestCase):
         self.assertEqual('https://alice.com/mp', source.endpoint)
         self.assertEqual('towkin', source.access_token)
 
-    def test_web_no_micropub_endpoint(self):
+    def test_granary_source_for_web_no_micropub_endpoint(self):
         user = self.make_user('alice.com', cls=Web)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
         self.assertIs(Source, type(oauth_server.granary_source_for(user.key)))
 
-    def test_web_no_access_token(self):
+    def test_granary_source_for_web_no_access_token(self):
         user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
         indieauth.IndieAuth(id='https://alice.com', user_json='{}').put()
         self.assertIs(Source, type(oauth_server.granary_source_for(user.key)))
 
-    def test_web_no_auth_entity(self):
+    def test_granary_source_for_web_no_auth_entity(self):
         user = self.make_user('alice.com', cls=Web, obj_mf2=MICROPUB_MF2)
         self.assertIsNone(oauth_server.granary_source_for(user.key))
 
-    def test_mastodon(self):
+    def test_granary_source_for_mastodon(self):
         user = self.make_user('https://mas.to/users/alice', cls=ActivityPub,
                               webfinger_addr='@alice@mas.to')
         MastodonAuth(id='@alice@mas.to', access_token_str='towkin',
@@ -317,7 +349,7 @@ class GranarySourceForTest(TestCase):
         self.assertEqual('towkin', source.access_token)
         self.assertEqual('123', source.user_id)
 
-    def test_pixelfed(self):
+    def test_granary_source_for_pixelfed(self):
         user = self.make_user('https://pix.fed/users/alice', cls=ActivityPub,
                               webfinger_addr='@alice@pix.fed')
         PixelfedAuth(id='@alice@pix.fed', access_token_str='towkin',
@@ -330,7 +362,7 @@ class GranarySourceForTest(TestCase):
         self.assertEqual('towkin', source.access_token)
         self.assertEqual('123', source.user_id)
 
-    def test_mastodon_auth_for_different_actor(self):
+    def test_granary_source_for_mastodon_auth_for_different_actor(self):
         user = self.make_user('https://mas.to/users/alice', cls=ActivityPub,
                               webfinger_addr='@alice@mas.to')
         MastodonAuth(id='@alice@mas.to', access_token_str='towkin',
@@ -342,7 +374,7 @@ class GranarySourceForTest(TestCase):
 
         self.assertIsNone(oauth_server.granary_source_for(user.key))
 
-    def test_activitypub_no_auth_entity(self):
+    def test_granary_source_for_activitypub_no_auth_entity(self):
         user = self.make_user('https://mas.to/users/alice', cls=ActivityPub,
                               webfinger_addr='@alice@mas.to')
         self.assertIsNone(oauth_server.granary_source_for(user.key))

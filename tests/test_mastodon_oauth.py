@@ -20,6 +20,8 @@ from web import Web
 from .testutil import TestCase
 
 BASE_URL = 'https://web.brid.gy/'
+# browsers go to evil.example, urllib parses the host as good.example
+SPOOFED_REDIRECT_URI = r'https://evil.example\@good.example/cb'
 
 
 @patch.object(common, 'BETA_USER_IDS', ('alice.com',))
@@ -181,6 +183,13 @@ class MastodonOAuthTest(TestCase):
                     'redirect_uris': f'https://app.example/callback {redirect_uri}',
                 }, base_url=BASE_URL)
                 self.assertEqual(400, resp.status_code)
+
+    def test_register_app_invalid_redirect_uri(self):
+        resp = self.client.post('/api/v1/apps', data={
+            'client_name': 'My App',
+            'redirect_uris': SPOOFED_REDIRECT_URI,
+        }, base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
 
     def test_register_app_scopes(self):
         for scopes, expected in (
@@ -427,6 +436,16 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         app = self.register_app()
         qs = self.authorize_query(app['client_id'],
                                   redirect_uri='https://evil.example/cb')
+        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
+
+    def test_authorize_existing_client_invalid_redirect_uri(self):
+        client_id = oauth_server.encode_jwt({
+            'typ': mastodon_oauth.CLIENT_TYP,
+            'client_name': 'My App',
+            'redirect_uris': [SPOOFED_REDIRECT_URI],
+        })
+        qs = self.authorize_query(client_id, redirect_uri=SPOOFED_REDIRECT_URI)
         resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
         self.assertEqual(400, resp.status_code)
 

@@ -11,8 +11,9 @@ import hashlib
 import logging
 import secrets
 import time
-from urllib.parse import parse_qsl, urldefrag, urljoin
+from urllib.parse import parse_qsl, urldefrag, urljoin, urlparse
 
+from authlib.common.urls import is_valid_url
 from authlib.integrations.flask_oauth2 import AuthorizationServer
 from authlib.integrations.flask_oauth2.requests import FlaskOAuth2Request
 from authlib.oauth2 import OAuth2Error
@@ -135,6 +136,37 @@ def parse_authorize_query(query):
     if len(parsed) != len(params):
         raise InvalidRequestError('Repeated parameter in request')
     return parsed
+
+
+def valid_redirect_uri(uri):
+    """Returns whether we allow an OAuth client to use a redirect URI.
+
+    Browsers and :mod:`urllib` parse some malformed URLs differently, eg
+    ``https://evil.example\\@good.example/`` goes to ``evil.example`` in browsers,
+    but ``urllib`` says its host is ``good.example``. Reject those, so that the host
+    that we show in the authorization prompt is where the user will actually go.
+
+    Args:
+      uri (str)
+
+    Returns:
+      bool:
+    """
+    # is_valid_url doesn't catch these
+    if '\\' in uri:
+        return False
+
+    try:
+        scheme = urlparse(uri).scheme
+    except ValueError:
+        return False
+
+    if scheme in ('http', 'https'):
+        return util.is_web(uri) and is_valid_url(uri)
+
+    # custom scheme, eg for a native app. these don't need a host
+    # TODO: collapse this down to just is_valid_url in authlib 1.10
+    return bool(scheme)
 
 
 def hash_client_id(client_id):

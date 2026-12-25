@@ -230,7 +230,10 @@ class BearerValidator(BearerTokenValidator):
 
 
 def query_client(client_id):
-    if payload := decode_jwt(client_id, CLIENT_TYP):
+    if ((payload := decode_jwt(client_id, CLIENT_TYP))
+            # clients registered before create_app started checking this
+            and all(oauth_server.valid_redirect_uri(uri)
+                    for uri in payload['redirect_uris'])):
         return Client(client_id, payload)
     logger.info(f'query_client: no client for {client_id}')
 
@@ -319,6 +322,9 @@ def create_app():
         error('redirect_uris must be a string or list of strings', status=400)
 
     for uri in redirect_uris:
+        if not oauth_server.valid_redirect_uri(uri):
+            error(f'Invalid redirect_uri {uri}', status=400)
+
         # https://datatracker.ietf.org/doc/html/rfc6749#section-3.1.2
         if '#' in uri:
             error(f"redirect_uri {uri} can't have a fragment", status=400)

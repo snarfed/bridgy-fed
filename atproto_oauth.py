@@ -159,6 +159,10 @@ def without_port(url):
 class LocalhostClient(cimd.ClientIdMetadataDocumentClient):
     """A localhost dev client, whose redirect URIs are matched without ports."""
     def check_redirect_uri(self, redirect_uri):
+        if not oauth_server.valid_redirect_uri(redirect_uri):
+            # authlib raises ValueError if this has some characters, eg \ and "
+            uri = urllib.parse.quote(redirect_uri, safe=':/?@')
+            raise InvalidRequestError(f'Invalid redirect_uri {uri}')
         return without_port(redirect_uri) in [without_port(uri)
                                               for uri in self.redirect_uris]
 
@@ -193,6 +197,10 @@ class ClientIdMetadataDocument(cimd.ClientIdMetadataDocument):
             native = client.client_metadata.get('application_type') == 'native'
             client_origin = (parsed.scheme, parsed.hostname, parsed.port)
             for uri in client.redirect_uris:
+                if not oauth_server.valid_redirect_uri(uri):
+                    logger.warning(f'{client_id} has invalid redirect_uri {uri}')
+                    raise cimd.InvalidClientMetadataDocumentError()
+
                 redirect = urllib.parse.urlparse(uri)
                 redir_origin = (redirect.scheme, redirect.hostname, redirect.port)
                 if native:
@@ -210,6 +218,10 @@ class ClientIdMetadataDocument(cimd.ClientIdMetadataDocument):
         params = urllib.parse.parse_qs(parsed.query)
         redirect_uris = params.get('redirect_uri') or LOCALHOST_REDIRECT_URIS
         for uri in redirect_uris:
+            if not oauth_server.valid_redirect_uri(uri):
+                logger.warning(f'{client_id} has invalid redirect_uri {uri}')
+                return None
+
             scheme, host, _ = without_port(uri)
             if not (scheme == 'http' and host in LOOPBACK_HOSTS):
                 logger.warning(f'{client_id} has non-loopback redirect_uri {uri}')
