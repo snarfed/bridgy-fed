@@ -74,3 +74,7 @@ https://cosocial.ca/users/boris
 did:plc:6ayddqghxhciedbaofoxkcbs
 # Graham
 did:plc:57od6g2ic3e3b3kauctjmo3k
+# Evelyn
+did:plc:lrphxvv25aibthe7xoc2eeyy
+#Gov
+did:plc:tztzxg26o2rdzyceoejkupnw
