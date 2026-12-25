@@ -1274,9 +1274,12 @@ app.example
         resp = self.token(code=code)
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
 
-        resp = self.token(code=code)
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('invalid_grant', resp.json['error'])
+        # PyJWT ignores extra base64 padding
+        for replay in code, code + '=':
+            with self.subTest(code=replay):
+                resp = self.token(code=replay)
+                self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual('invalid_grant', resp.json['error'])
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -1291,9 +1294,12 @@ app.example
         resp = self.token(code=code)
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
 
-        resp = self.token(code=code)
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('invalid_grant', resp.json['error'])
+        # PyJWT ignores extra base64 padding
+        for replay in code, code + '=':
+            with self.subTest(code=replay):
+                resp = self.token(code=replay)
+                self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual('invalid_grant', resp.json['error'])
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))

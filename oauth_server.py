@@ -226,7 +226,8 @@ def mark_used(kind, value, expires_at):
 
     Args:
       kind (str): credential type or namespace (eg client id)
-      value (str): credential value
+      value (str): credential's unique id, eg ``jti``. *Not* the encoded credential
+        itself, since different strings can decode to the same JWT.
       expires_at (int): epoch seconds when the credential expires
 
     Returns:
@@ -245,7 +246,7 @@ def used(kind, value):
 
     Args:
       kind (str): type of credential
-      value (str): credential value
+      value (str): credential's unique id, eg ``jti``
 
     Returns:
       bool:
@@ -292,6 +293,7 @@ class AuthCode(AuthorizationCodeMixin):
         self.code_challenge_method = payload.get('code_challenge_method')
         self.dpop_jkt = payload.get('dpop_jkt')
         self.exp = payload['exp']
+        self.jti = payload['jti']
 
     def get_redirect_uri(self):
         return self.redirect_uri
@@ -350,7 +352,7 @@ class JwtAuthorizationCodeGrant(AuthorizationCodeGrant):
             logger.info(f"query_authorization_code: client_id_hash mismatch, code was issued to {payload['client_id_hash']}, token request is from {client.get_client_id()} (hash {client_id_hash})")
             return None
 
-        if used(self.CODE_TYP, code):
+        if used(self.CODE_TYP, payload['jti']):
             logger.warning('code was already used!')
             return None
 
@@ -362,8 +364,7 @@ class JwtAuthorizationCodeGrant(AuthorizationCodeGrant):
         Here and not in :meth:`query_authorization_code` because marking it used
         there would burn it code before the client's retry could use it.
         """
-        if not mark_used(self.CODE_TYP, self.request.payload.data['code'],
-                         authorization_code.exp):
+        if not mark_used(self.CODE_TYP, authorization_code.jti, authorization_code.exp):
             logger.warning('code was already used by a simultaneous request!')
             raise InvalidGrantError('Code was already used')
 
