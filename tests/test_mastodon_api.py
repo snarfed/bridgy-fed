@@ -1691,6 +1691,72 @@ class MastodonApiTest(TestCase):
         resp = self.get('/api/v1/statuses/nope')
         self.assertEqual(404, resp.status_code)
 
+    def test_deleted_and_non_public_statuses(self):
+        for id, props in (
+            ('fake:deleted', {'deleted': True}),
+            ('fake:private', {'to': [{'objectType': 'group', 'alias': '@private'}]}),
+        ):
+            with self.subTest(id=id):
+                self.store_object(id=id, deleted=props.pop('deleted', False), our_as1={
+                    'objectType': 'note',
+                    'author': 'fake:alice',
+                    'content': 'hidden',
+                    **props,
+                })
+                self.store_object(id=f'{id}-reply', our_as1={
+                    'objectType': 'note',
+                    'author': 'fake:alice',
+                    'content': 'reply',
+                    'inReplyTo': id,
+                })
+                self.store_object(id=f'{id}-repost', our_as1={
+                    'objectType': 'activity',
+                    'verb': 'share',
+                    'actor': 'fake:alice',
+                    'object': id,
+                })
+                self.store_object(id=f'{id}-like', users=[self.user.key], our_as1={
+                    'objectType': 'activity',
+                    'verb': 'like',
+                    'actor': 'fake:alice',
+                    'object': id,
+                })
+
+                for path in (id, f'{id}/context', f'{id}/favourited_by',
+                             f'{id}-repost'):
+                    resp = self.get(f'/api/v1/statuses/{path}')
+                    self.assertEqual(404, resp.status_code, resp.json)
+
+                resp = self.get(f'/api/v1/statuses/{id}-reply/context')
+                self.assertEqual({'ancestors': [], 'descendants': []}, resp.json)
+
+                resp = self.get('/api/v1/favourites')
+                self.assertEqual([], resp.json)
+
+                resp = self.get(f'/api/v2/search?type=statuses&q={id}')
+                self.assertEqual([], resp.json['statuses'])
+
+    def test_statuses_quote_post_deleted(self):
+        self.store_object(id='fake:quoted', deleted=True, our_as1={
+            'objectType': 'note',
+            'author': 'fake:alice',
+            'content': 'original',
+        })
+        self.store_object(id='fake:post', our_as1={
+            'objectType': 'note',
+            'author': 'fake:alice',
+            'content': 'hello',
+            'attachments': [{
+                'objectType': 'note',
+                'id': 'fake:quoted',
+            }],
+        })
+
+        resp = self.get('/api/v1/statuses/fake:post')
+        self.assertEqual(200, resp.status_code, resp.json)
+        self.assertEqual({'state': 'deleted', 'quoted_status': None},
+                         resp.json['quote'])
+
     def test_statuses_single_client_encoded_id(self):
         Object(id='fake:post', users=[self.user.key], source_protocol='fake',
                our_as1={
@@ -1933,6 +1999,15 @@ class MastodonApiTest(TestCase):
         user = self.make_atproto_user()
         resp = self.post('/api/v1/statuses/nope/favourite', user=user)
         self.assertEqual(404, resp.status_code)
+
+    @patch.object(util.session, 'post')
+    def test_statuses_favourite_deleted(self, mock_post):
+        user = self.make_atproto_user()
+        self.store_object(id='fake:post', source_protocol='fake', deleted=True,
+                          our_as1={'objectType': 'note', 'content': 'hello'})
+        resp = self.post('/api/v1/statuses/fake~3Apost/favourite', user=user)
+        self.assertEqual(404, resp.status_code)
+        mock_post.assert_not_called()
 
     def test_statuses_favourite_non_atproto_user(self):
         self.store_object(

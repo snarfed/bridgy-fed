@@ -246,7 +246,7 @@ def to_status(obj, limit=2):
     of objects doesn't need a datastore round trip per object. Otherwise loads
     ``obj``'s owner, reblog target, and quoted post, if any, individually.
 
-    Returns None if ``obj`` can't be converted, eg it has no data, its AS1
+    Returns None if ``obj`` can't be converted, eg it isn't :func:`visible`, its AS1
     ``objectType``/``verb`` isn't supported, or its account can't be fetched or
     converted.
 
@@ -255,7 +255,7 @@ def to_status(obj, limit=2):
       limit (int): how many times to recursively call to_status on reposted and
         quoted posts. used to prevent loops.
     """
-    if not obj.as1 or as1.object_type(obj.as1) not in STATUS_AS1_TYPES:
+    if not visible(obj) or as1.object_type(obj.as1) not in STATUS_AS1_TYPES:
         return None
 
     try:
@@ -319,7 +319,12 @@ def to_status(obj, limit=2):
         quoted = (getattr(obj, 'quoted', None)
                   or Object.get_by_id(as1.quoted_posts(obj.as1)[0]))
 
-        if quoted and quoted.as1:
+        if quoted and quoted.deleted:
+            status['quote'] = {
+                'state': 'deleted',
+                'quoted_status': None,
+            }
+        elif quoted:
             if quoted_status := to_status(quoted, limit=limit-1):
                 status['quote'] = {
                     'state': 'accepted',
@@ -635,7 +640,7 @@ def visible(obj):
 
 def load_object(id):
     obj = Object.get_by_id(decode_id(id))
-    if not obj or not obj.as1:
+    if not visible(obj):
         error('Status not found', status=404)
     return obj
 
@@ -1657,6 +1662,8 @@ def statuses_update(user, source, id):
 @auth('write:statuses', granary_source=True)
 def statuses_delete(user, source, id):
     obj = load_object(id)
+    # to_status returns None for deleted objects
+    status = to_status(obj)
 
     if not UIProtocol.owns_id(obj.key.id()):
         if not (native_id := obj.id_as(user)):
@@ -1672,7 +1679,7 @@ def statuses_delete(user, source, id):
         'actor': user.key.id(),
     })
 
-    return to_status(obj)
+    return status
 
 
 @app.post('/api/v1/statuses/<path:id>/<any(favourite,reblog):verb>',
