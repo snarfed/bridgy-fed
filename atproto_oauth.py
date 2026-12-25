@@ -770,8 +770,9 @@ class ProxyIndieAuthCallback(Proxy, FlashErrors, indieauth.Callback):
 
 class ProxyMastodonStart(activitypub.MastodonStart):
     ON_ERROR_REDIRECT_TO = '/'
-    DEFAULT_SCOPE = oauth_dropins.mastodon.Start.SCOPE_SEPARATOR.join(
-        oauth_dropins.mastodon.ALL_SCOPES)
+    # just what atproto_xrpc.upload_blob and create_native need, plus read:accounts
+    # to log in
+    DEFAULT_SCOPE = 'read:accounts write:media write:statuses'
 
 
 class ProxyMastodonCallback(Proxy, FlashErrors, oauth_dropins.mastodon.Callback):
@@ -782,7 +783,7 @@ class ProxyPixelfedStart(activitypub.PixelfedStart):
     ON_ERROR_REDIRECT_TO = '/'
     # as of 9/2026, Pixelfed doesn't support Mastodon's granular scopes, only
     # the older coarse ones. not in any of their docs; determined from their code
-    DEFAULT_SCOPE = 'read write follow'
+    DEFAULT_SCOPE = 'read write'
 
 
 class ProxyPixelfedCallback(Proxy, FlashErrors, oauth_dropins.pixelfed.Callback):

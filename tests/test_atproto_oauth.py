@@ -411,6 +411,42 @@ class ATProtoOAuthTest(TestCase):
         self.assertEqual(['profile create update delete media'],
                          parse_qs(urlparse(location).query)['scope'])
 
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'client_id': 'cli_id',
+        'client_secret': 'cli_seekret',
+    }))
+    @patch.object(util.session, 'get', return_value=requests_response(
+        {'version': '4.3.0'}, url='https://in.st/api/v1/instance'))
+    def test_mastodon_start_scopes(self, *_):
+        resp = self.client.post('/oauth/atproto/authorize/mastodon/start', data={
+            'instance': 'https://in.st/',
+            'state': 'xyz',
+        }, base_url='https://fed.brid.gy/')
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+
+        location = resp.headers['Location']
+        self.assertTrue(location.startswith('https://in.st/oauth/authorize?'), location)
+        self.assertEqual(['read:accounts write:media write:statuses'],
+                         parse_qs(urlparse(location).query)['scope'])
+
+    @patch.object(util.session, 'post', return_value=requests_response({
+        'client_id': 'cli_id',
+        'client_secret': 'cli_seekret',
+    }))
+    @patch.object(util.session, 'get', return_value=requests_response(
+        {'version': '3.5.3 (compatible; Pixelfed 0.12.5)'}, url='https://in.st/api/v1/instance'))
+    def test_pixelfed_start_scopes(self, *_):
+        resp = self.client.post('/oauth/atproto/authorize/pixelfed/start', data={
+            'instance': 'https://in.st/',
+            'state': 'xyz',
+        }, base_url='https://fed.brid.gy/')
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+
+        location = resp.headers['Location']
+        self.assertTrue(location.startswith('https://in.st/oauth/authorize?'), location)
+        self.assertEqual(['read write'],
+                         parse_qs(urlparse(location).query)['scope'])
+
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
     @patch.object(util.session, 'post',
