@@ -203,8 +203,8 @@ OAUTH_REDIRECT_PATHS = (
     '/oauth/atproto/authorize/mastodon/finish',
     '/oauth/atproto/authorize/pixelfed/finish',
 )
-# last time OAUTH_REDIRECT_PATHS changed
-OAUTH_EXPIRE_APPS_BEFORE = datetime(2026, 9, 30)
+# last time OAUTH_REDIRECT_PATHS, or oauth-dropins's redirect URIs, changed
+OAUTH_EXPIRE_APPS_BEFORE = datetime(2026, 12, 25, 18, 1)  # UTC
 
 FEDI_URL_RE = re.compile(r'https://(?P<domain>[^/]+)/(@|users/)(?P<handle>[^/@]+)(@[^/@]+)?(?P<post_id>/(?:statuses/)?[0-9]+)?')
 
