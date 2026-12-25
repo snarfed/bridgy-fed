@@ -82,6 +82,23 @@ class MastodonOAuthTest(TestCase):
         self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
         return resp.headers['Location']
 
+    @patch.object(util.session, 'get', return_value=requests_response(''))
+    @patch.object(util.session, 'post')
+    def test_finish_started_in_other_browser(self, mock_post, _):
+        app = self.register_app()
+        resp = self.client.application.test_client().post(
+            '/oauth/authorize/indieauth/start', base_url=BASE_URL, data={
+                'me': 'https://alice.com',
+                'state': self.authorize_query(app['client_id']),
+            })
+        state = parse_qs(urlparse(resp.headers['Location']).query)['state'][0]
+
+        resp = self.client.get(
+            f'/oauth/authorize/indieauth/finish?code=my_code&state={state}&iss=https://indielogin.com/',
+            base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
+        mock_post.assert_not_called()
+
     def test_register_app(self):
         app = self.register_app(website='http://foo')
         self.assert_equals({
