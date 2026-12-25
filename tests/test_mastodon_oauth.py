@@ -99,6 +99,17 @@ class MastodonOAuthTest(TestCase):
         self.assertEqual(400, resp.status_code)
         mock_post.assert_not_called()
 
+    def test_authorize_repeated_param(self):
+        app = self.register_app()
+        qs = self.authorize_query(app['client_id']) + '&scope=read&scope=write'
+
+        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+        self.assertEqual(400, resp.status_code)
+
+        resp = self.client.post('/oauth/authorize', base_url=BASE_URL,
+                                data={'state': qs})
+        self.assertEqual(400, resp.status_code)
+
     def test_register_app(self):
         app = self.register_app(website='http://foo')
         self.assert_equals({

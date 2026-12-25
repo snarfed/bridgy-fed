@@ -15,6 +15,7 @@ from flask import get_flashed_messages
 from joserfc import jwt as joserfc_jwt
 from joserfc.jwk import ECKey, RSAKey
 from oauth_dropins.bluesky import BlueskyAuth
+from oauth_dropins.indieauth import IndieAuth
 from webutil import util
 from webutil.testutil import requests_response
 from webutil.util import json_dumps
@@ -845,6 +846,35 @@ app.example
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('invalid_client', resp.json['error'])
         self.assertIn(JWKS_URI, resp.json['error_description'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_authorize_repeated_params(self, _):
+        """Otherwise we could show one request's app and then grant another's."""
+        IndieAuth(id='https://alice.com', user_json='{}').put()
+        with self.client.session_transaction(base_url='https://fed.brid.gy/') as sess:
+            sess['oauth-dropins.logins'] = [('IndieAuth', 'https://alice.com')]
+
+        for repeated in 'client_id', 'request_uri':
+            with self.subTest(repeated=repeated):
+                params = {
+                    'client_id': CLIENT_ID,
+                    'request_uri': self.par().json['request_uri'],
+                }
+                qs = urlencode([*params.items(), (repeated, params[repeated])])
+
+                resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
+                                       base_url='https://fed.brid.gy/')
+                self.assertEqual(400, resp.status_code)
+                self.assertEqual('invalid_request', resp.json['error'])
+
+                resp = self.client.post('/oauth/atproto/authorize',
+                                        base_url='https://fed.brid.gy/', data={
+                    'state': qs,
+                    'user_key': self.user.key.urlsafe().decode(),
+                })
+                self.assertEqual(400, resp.status_code)
+                self.assertEqual('invalid_request', resp.json['error'])
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))

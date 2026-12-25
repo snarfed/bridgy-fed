@@ -20,6 +20,7 @@ from authlib.oauth2.rfc6749 import (
     AuthorizationCodeGrant,
     AuthorizationCodeMixin,
     InvalidGrantError,
+    InvalidRequestError,
     OAuth2Request,
 )
 from authlib.oauth2.rfc6749.requests import BasicOAuth2Payload
@@ -112,6 +113,28 @@ def decode_jwt(val, typ):
         return None
 
     return payload
+
+
+def parse_authorize_query(query):
+    """Parses an authorization request's query string.
+
+    Rejects repeated parameters, as RFC 6749 section 3.1 requires. Otherwise, the
+    app we show in the authorization prompt might not be the app we grant to.
+
+    Args:
+      query (str)
+
+    Returns:
+      dict: {str parameter: str value}
+
+    Raises:
+      authlib.oauth2.rfc6749.InvalidRequestError: if a parameter is repeated
+    """
+    params = parse_qsl(query, keep_blank_values=True)
+    parsed = dict(params)
+    if len(parsed) != len(params):
+        raise InvalidRequestError('Repeated parameter in request')
+    return parsed
 
 
 def hash_client_id(client_id):
@@ -381,9 +404,9 @@ class Proxy:
           state (str): the original authorize request's query string
         """
         req = OAuth2Request('GET', domains.host_url(cls.AUTHORIZE_PATH))
-        req.payload = BasicOAuth2Payload(dict(parse_qsl(state or '')))
 
         try:
+            req.payload = BasicOAuth2Payload(parse_authorize_query(state or ''))
             # get the grant first: it's what resolves a PAR request_uri back
             # into the parameters the client actually pushed, which is what
             # deny_reason needs to see
@@ -420,6 +443,7 @@ class Proxy:
     def authorize_response(cls):
         """Renders the authorization prompt's login page."""
         try:
+            parse_authorize_query(request.query_string.decode())
             grant = cls.SERVER.get_consent_grant()
         except OAuth2Error as err:
             logger.info(err)
