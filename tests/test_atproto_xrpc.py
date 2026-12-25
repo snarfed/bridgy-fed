@@ -37,7 +37,6 @@ MEDIA_ATTACHMENT = {
 }
 
 POST_URI = 'at://did:plc:bob/app.bsky.feed.post/123'
-POST_URL = 'https://bsky.app/profile/did:plc:bob/post/123'
 STRONG_REF = {
     'uri': POST_URI,
     'cid': 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm',
@@ -319,7 +318,7 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual(401, resp.status_code, resp.get_data(as_text=True))
         mock_post.assert_not_called()
 
-    def assert_create_record(self, mock_post, record, text, media_ids=None):
+    def assert_create_record(self, mock_post, record, media_ids=None):
         """Creates a record, checks it and its self-DM status."""
         resp = self.create_record(record)
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
@@ -336,7 +335,7 @@ class ATProtoXrpcTest(TestCase):
         kwargs = mock_post.call_args.kwargs
         self.assertEqual('Bearer towkin', kwargs['headers']['Authorization'])
         expected = {
-            'status': f'{text}\n\n{uri}',
+            'status': uri,
             'visibility': 'direct',
         }
         if media_ids:
@@ -349,7 +348,53 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.feed.post',
             'text': 'hello world',
             'createdAt': NOW_STR,
-        }, 'hello world')
+        })
+
+    @patch.object(util.session, 'post', return_value=requests_response(STATUS))
+    def test_create_record_post_mention(self, mock_post):
+        self.assert_create_record(mock_post, {
+            '$type': 'app.bsky.feed.post',
+            'text': 'hello @eve@other.example',
+            'createdAt': NOW_STR,
+        })
+
+    @patch.object(util.session, 'post')
+    def test_write_mention_in_uri(self, mock_post):
+        """The URI goes into the self-DM, so it can't include mentions."""
+        record = {
+            '$type': 'app.bsky.feed.post',
+            'text': 'hello world',
+            'createdAt': NOW_STR,
+        }
+
+        for collection, rkey in (
+            ('app.bsky.feed.post', 'abc @eve@other.example'),
+            ('app.bsky.feed.post @eve@other.example', 'abc'),
+        ):
+            input = {
+                'repo': DID,
+                'collection': collection,
+                'rkey': rkey,
+                'record': record,
+            }
+            for method, input in (
+                ('createRecord', input),
+                ('putRecord', input),
+                ('applyWrites', {
+                    'repo': DID,
+                    'writes': [{
+                        '$type': 'com.atproto.repo.applyWrites#create',
+                        'collection': collection,
+                        'rkey': rkey,
+                        'value': record,
+                    }],
+                }),
+            ):
+                with self.subTest(collection=collection, rkey=rkey, method=method):
+                    resp = self.xrpc_post(f'com.atproto.repo.{method}', input)
+                    self.assertEqual(400, resp.status_code,
+                                     resp.get_data(as_text=True))
+                    mock_post.assert_not_called()
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_reply(self, mock_post):
@@ -358,7 +403,7 @@ class ATProtoXrpcTest(TestCase):
             'text': 'a reply',
             'createdAt': NOW_STR,
             'reply': {'root': STRONG_REF, 'parent': STRONG_REF},
-        }, f'replied to {POST_URL} : a reply')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_quote(self, mock_post):
@@ -367,7 +412,7 @@ class ATProtoXrpcTest(TestCase):
             'text': 'a quote',
             'createdAt': NOW_STR,
             'embed': {'$type': 'app.bsky.embed.record', 'record': STRONG_REF},
-        }, f'quoted {POST_URL} : a quote')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_like(self, mock_post):
@@ -375,7 +420,7 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.feed.like',
             'subject': STRONG_REF,
             'createdAt': NOW_STR,
-        }, f'liked {POST_URI}')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_repost(self, mock_post):
@@ -383,7 +428,7 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.feed.repost',
             'subject': STRONG_REF,
             'createdAt': NOW_STR,
-        }, f'reposted {POST_URI}')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_follow(self, mock_post):
@@ -391,7 +436,7 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.graph.follow',
             'subject': 'did:plc:bob',
             'createdAt': NOW_STR,
-        }, 'followed did:plc:bob')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_block(self, mock_post):
@@ -399,7 +444,7 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.graph.block',
             'subject': 'did:plc:bob',
             'createdAt': NOW_STR,
-        }, 'blocked did:plc:bob')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_unknown_collection(self, mock_post):
@@ -407,7 +452,7 @@ class ATProtoXrpcTest(TestCase):
             '$type': 'app.bsky.feed.threadgate',
             'post': POST_URI,
             'createdAt': NOW_STR,
-        }, 'app.bsky.feed.threadgate')
+        })
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_create_record_calendar_event(self, mock_post):
@@ -419,7 +464,7 @@ class ATProtoXrpcTest(TestCase):
             'startsAt': '2026-11-01T18:00:00.000Z',
             'mode': 'community.lexicon.calendar.event#inperson',
             'status': 'community.lexicon.calendar.event#scheduled',
-        }, 'Party')
+        })
 
     @patch.object(util.session, 'get', return_value=MEDIA_RESPONSE)
     @patch.object(util.session, 'post', side_effect=[
@@ -438,7 +483,7 @@ class ATProtoXrpcTest(TestCase):
                 '$type': 'app.bsky.embed.images',
                 'images': [{'alt': '', 'image': resp.json['blob']}],
             },
-        }, 'look', media_ids=['456'])
+        }, media_ids=['456'])
 
     @patch.object(util.session, 'post',
                   return_value=requests_response('oops', status=500))
@@ -498,7 +543,7 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual('https://mas.to/api/v1/statuses',
                          mock_post.call_args.args[0])
         self.assertEqual({
-            'status': f'hello world\n\n{uri}',
+            'status': uri,
             'visibility': 'direct',
         }, mock_post.call_args.kwargs['json'])
 
@@ -528,10 +573,10 @@ class ATProtoXrpcTest(TestCase):
 
         uri = f'at://{DID}/app.bsky.feed.post/abc'
         self.assertEqual([{
-            'status': f'hello world\n\n{uri}',
+            'status': uri,
             'visibility': 'direct',
         }, {
-            'status': f'hello again\n\n{uri}',
+            'status': uri,
             'visibility': 'direct',
         }], [call.kwargs['json'] for call in mock_post.call_args_list])
 
@@ -580,12 +625,12 @@ class ATProtoXrpcTest(TestCase):
         self.assertIsNone(repo.get_record('app.bsky.feed.post', 'abc'))
 
         self.assertEqual([{
-            'status': f'hello world\n\nat://{DID}/app.bsky.feed.post/abc',
+            'status': f'at://{DID}/app.bsky.feed.post/abc',
             'visibility': 'direct',
         }, {
-            'status': f'another post\n\nat://{DID}/app.bsky.feed.post/def',
+            'status': f'at://{DID}/app.bsky.feed.post/def',
             'visibility': 'direct',
         }, {
-            'status': f'liked {POST_URI}\n\nat://{DID}/app.bsky.feed.like/ghi',
+            'status': f'at://{DID}/app.bsky.feed.like/ghi',
             'visibility': 'direct',
         }], [call.kwargs['json'] for call in mock_post.call_args_list])

@@ -9,10 +9,9 @@ https://github.com/snarfed/bridgy-fed/issues/1785
 from arroba.datastore_storage import AtpRemoteBlob, AtpRepo
 import arroba.server
 from arroba import permissions, xrpc_repo
-from arroba.util import parse_at_uri
 from authlib.integrations.flask_oauth2 import current_token
 from flask import request
-from granary import as1, bluesky, mastodon, pixelfed
+from granary import bluesky, mastodon, pixelfed
 from lexrpc.base import XrpcError
 from requests import RequestException
 from webutil import util
@@ -120,8 +119,8 @@ def apply_writes(input):
 def create_native(record, at_uri):
     """Stores a record as a self-DM on the current user's native account.
 
-    A self-DM is a ``direct`` status with no other recipients, with a plain text
-    summary of the record and any media it uses that was uploaded with
+    A self-DM is a ``direct`` status with no other recipients, with the record's
+    ``at://`` URI and any media it uses that was uploaded with
     :func:`upload_blob`. Best effort; if a self-DM fails, we log it and move on.
 
     Must be called after the current request has been authenticated, eg by
@@ -151,14 +150,10 @@ def create_native(record, at_uri):
             for v in val:
                 yield from blob_cids(v)
 
-    try:
-        text = as1.snippet(bluesky.to_as1(record, uri=at_uri, repo_did=did))
-    except ValueError:
-        # probably an unsupported record type
-        text = ''
-
+    # don't include any of the record's text! direct statuses get delivered to
+    # everyone they @-mention
     data = {
-        'status': f'{text or parse_at_uri(at_uri)[1]}\n\n{at_uri}',
+        'status': at_uri,
         'visibility': 'direct',
     }
 
