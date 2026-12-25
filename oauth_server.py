@@ -11,7 +11,7 @@ import hashlib
 import logging
 import secrets
 import time
-from urllib.parse import parse_qsl, urljoin
+from urllib.parse import parse_qsl, urldefrag, urljoin
 
 from authlib.integrations.flask_oauth2 import AuthorizationServer
 from authlib.integrations.flask_oauth2.requests import FlaskOAuth2Request
@@ -421,8 +421,11 @@ class Proxy:
             logger.info(err)
             resp = cls.SERVER.handle_error_response(None, err)
 
-        location, code = util.remove_query_param(resp.headers.get('Location', ''), 'code')
-        logger.info(f'<< {resp.get_data(as_text=True)}, Location: {location} code: {util.redact(code)}')
+        # the code may be in the Location query or fragment or in the response body
+        location, _ = urldefrag(resp.headers.get('Location', ''))
+        location, _ = util.remove_query_param(location, 'code')
+        body = resp.get_data(as_text=True) if resp.status_code >= 400 else ''
+        logger.info(f'<< {resp.status_code} {body} Location: {location}')
         return resp
 
     @classmethod
