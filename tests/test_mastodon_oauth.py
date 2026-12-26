@@ -81,7 +81,7 @@ class MastodonOAuthTest(TestCase):
         redirect's Location header.
         """
         resp = self.login_raw(client_id, authorize_qs=authorize_qs)
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
         return resp.headers['Location']
 
     @patch.object(util.session, 'get', return_value=requests_response(''))
@@ -253,7 +253,7 @@ Create, edit, delete, and repost posts<br>
             with self.subTest(scope=scope):
                 qs = self.authorize_query(app['client_id'], scope=scope)
                 resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-                self.assertEqual(302, resp.status_code)
+                self.assertEqual(303, resp.status_code)
                 location = urlparse(resp.headers['Location'])
                 self.assertEqual('app.example', location.netloc)
                 query = parse_qs(location.query)
@@ -390,7 +390,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
             'state': qs,
             'user_key': self.user.key.urlsafe().decode(),
         }, base_url=BASE_URL)
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
         location = resp.headers['Location']
         self.assertTrue(location.startswith('https://app.example/callback'), location)
         code = parse_qs(urlparse(location).query)['code'][0]

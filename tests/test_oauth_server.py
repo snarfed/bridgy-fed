@@ -85,7 +85,7 @@ class ProxyTest(TestCase):
         })
 
     def assert_denied(self, resp):
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual({
             'error': ['access_denied'],
             'error_description': [
@@ -107,7 +107,7 @@ class ProxyTest(TestCase):
     def test_consent_with_session_login(self):
         self.log_in()
         resp = self.consent(user_key=self.user.key.urlsafe().decode())
-        self.assertEqual(302, resp.status_code)
+        self.assertEqual(303, resp.status_code)
         self.assertIn('code', parse_qs(urlparse(resp.headers['Location']).query))
 
     def test_consent_deny(self):
@@ -127,7 +127,7 @@ class ProxyTest(TestCase):
                              is_donor=True)
         self.log_in(me='https://bob.com')
         resp = self.consent(user_key=bob.key.urlsafe().decode())
-        self.assertEqual(302, resp.status_code)
+        self.assertEqual(303, resp.status_code)
         self.assertIn('code', parse_qs(urlparse(resp.headers['Location']).query))
 
     def test_user_not_bridged_denied(self):

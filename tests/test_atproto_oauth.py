@@ -471,7 +471,7 @@ class ATProtoOAuthTest(TestCase):
         """We advertise fragment in response_modes_supported, so it must work."""
         request_uri = self.par(response_mode='fragment').json['request_uri']
         resp = self.login(request_uri)
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
 
         location = urlparse(resp.headers['Location'])
         self.assertEqual('', location.query)
@@ -510,7 +510,7 @@ class ATProtoOAuthTest(TestCase):
         request_uri = self.par().json['request_uri']
 
         resp = self.login(request_uri)
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
 
         location = urlparse(resp.headers['Location'])
         self.assertEqual('app.example', location.netloc)
@@ -982,7 +982,7 @@ app.example
     def test_login_hint_matching_did(self, *_):
         request_uri = self.par(login_hint=DID).json['request_uri']
         resp = self.login(request_uri)
-        self.assertEqual(302, resp.status_code)
+        self.assertEqual(303, resp.status_code)
         self.assertIn('code', parse_qs(urlparse(resp.headers['Location']).query))
 
     @patch.object(util.session, 'get',

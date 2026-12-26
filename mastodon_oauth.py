@@ -9,10 +9,10 @@ import secrets
 import time
 from urllib.parse import urlparse
 
-from authlib.integrations.flask_oauth2 import ResourceProtector
 from authlib.oauth2.rfc6749 import (
     AccessDeniedError,
     ClientMixin,
+    OAuth2Response,
     TokenMixin,
 )
 from authlib.oauth2.rfc6750 import BearerTokenValidator
@@ -182,7 +182,7 @@ class AuthorizationCodeGrant(oauth_server.JwtAuthorizationCodeGrant):
 
             self.request.user = grant_user
             code = self.generate_authorization_code()
-            return 200, render_template('mastodon_oauth_code.html', code=code), []
+            return OAuth2Response(200, render_template('mastodon_oauth_code.html', code=code))
 
         return super().create_authorization_response(redirect_uri, grant_user)
 
@@ -264,7 +264,7 @@ server = oauth_server.JsonAwareAuthorizationServer(
 server.register_token_generator('default', generate_bearer_token)
 server.register_grant(AuthorizationCodeGrant, [CodeChallenge(required=False)])
 
-require_oauth = ResourceProtector()
+require_oauth = oauth_server.ResourceProtector()
 require_oauth.register_token_validator(BearerValidator())
 
 

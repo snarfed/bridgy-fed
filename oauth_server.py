@@ -14,7 +14,9 @@ import time
 from urllib.parse import parse_qsl, urldefrag, urljoin, urlparse
 
 from authlib.common.urls import is_valid_url
+from authlib.integrations import flask_oauth2
 from authlib.integrations.flask_oauth2 import AuthorizationServer
+from authlib.integrations.flask_oauth2.errors import raise_http_exception
 from authlib.integrations.flask_oauth2.requests import FlaskOAuth2Request
 from authlib.oauth2 import OAuth2Error
 from authlib.oauth2.rfc6749 import (
@@ -22,6 +24,7 @@ from authlib.oauth2.rfc6749 import (
     AuthorizationCodeMixin,
     InvalidGrantError,
     InvalidRequestError,
+    MissingAuthorizationError,
     OAuth2Request,
 )
 from authlib.oauth2.rfc6749.requests import BasicOAuth2Payload
@@ -41,6 +44,7 @@ from oauth_dropins.mastodon import MastodonAuth
 from oauth_dropins.pixelfed import PixelfedAuth
 from webutil import models, util
 from webutil.flask_util import flash
+from webutil.util import json_dumps
 from werkzeug.exceptions import HTTPException
 
 from activitypub import ActivityPub
@@ -276,8 +280,27 @@ class JsonAwareOAuth2Request(FlaskOAuth2Request):
 
 
 class JsonAwareAuthorizationServer(AuthorizationServer):
+    # return errors to the client immediately, not after the user logs in
+    defer_anonymous_errors = False
+
     def create_oauth2_request(self, _):
         return JsonAwareOAuth2Request(request)
+
+
+class ResourceProtector(flask_oauth2.ResourceProtector):
+    """Adds a JSON error body to 401s for requests without credentials.
+
+    authlib leaves it empty, since RFC 6750 section 3.1 says those responses
+    shouldn't include an error code, but Mastodon and XRPC clients expect one.
+    """
+    def raise_error_response(self, error):
+        if isinstance(error, MissingAuthorizationError):
+            raise_http_exception(error.status_code, json_dumps({
+                'error': error.error,
+                'error_description': error.description,
+            }), error.get_headers())
+
+        super().raise_error_response(error)
 
 
 class AuthCode(AuthorizationCodeMixin):

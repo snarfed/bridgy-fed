@@ -22,8 +22,8 @@ import urllib.parse
 
 import arroba.server
 from arroba import permissions
-from authlib.integrations.flask_oauth2 import ResourceProtector
 from authlib.oauth2 import cimd, rfc7523, rfc9126, rfc9207, rfc9449
+from authlib.oauth2.multiple_response_types import MultipleResponseTypes
 from authlib.oauth2.rfc6749 import (
     InvalidClientError,
     InvalidGrantError,
@@ -273,14 +273,14 @@ class PushedAuthorizationEndpoint(rfc9126.PushedAuthorizationEndpoint):
         # here and not in save_request_payload, which doesn't get the proof's
         # jkt, and can't validate it again since that would trip our own replay
         # cache. self.dpop_jkt wouldn't work either; we're a shared instance.
-        status, body, headers = super().create_endpoint_response(request)
+        resp = super().create_endpoint_response(request)
         params = {k: v for k, v in request.payload.data.items()
                   if k not in CLIENT_AUTH_PARAMS}
         params['dpop_jkt'] = dpop_jkt
 
-        memcache.pickle_memcache.set(memcache.key(body['request_uri']),
+        memcache.pickle_memcache.set(memcache.key(resp.body['request_uri']),
                                      params, expire=self.REQUEST_URI_EXPIRES_IN)
-        return status, body, headers
+        return resp
 
     def save_request_payload(self, payload, request_uri, expires_at):
         pass
@@ -631,6 +631,8 @@ server.register_extension(PushedAuthorizationRequest())
 server.register_extension(ClientIdMetadataDocument(allow_loopback=DEBUG))
 server.register_extension(DPoP(proof_validator))
 server.register_extension(IssuerParameter())
+# for response_mode=fragment
+server.register_extension(MultipleResponseTypes())
 server.register_client_auth_method(JWTClientAuth.CLIENT_AUTH_METHOD, JWTClientAuth())
 
 
@@ -641,7 +643,7 @@ class DPoPValidator(rfc9449.DPoPTokenValidator):
             return Token(payload)
 
 
-require_oauth = ResourceProtector()
+require_oauth = oauth_server.ResourceProtector()
 require_oauth.register_token_validator(DPoPValidator(proof_validator=proof_validator))
 
 
