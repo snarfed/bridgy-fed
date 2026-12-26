@@ -319,12 +319,23 @@ My App
 You'll then be sent to <strong><a href="https://other.example/">other.example</a></strong>.""",
             resp.get_data(as_text=True))
 
-    def test_authorize_no_redirect_host_for_non_web_redirect_uri(self):
-        app = self.register_app(redirect_uris='my-app://callback')
-        qs = self.authorize_query(app['client_id'], redirect_uri='my-app://callback')
-        resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-        self.assertEqual(200, resp.status_code)
-        self.assertNotIn("You'll then be sent to", resp.get_data(as_text=True))
+    def test_authorize_shows_unusual_redirect_uris(self):
+        for uri, expected in (
+            ('http://[::1]:1234/',
+             "You'll then be sent to <strong><a href=\"http://[::1]:1234/\">::1</a></strong>."),
+            ('https://evil%2eexample/',
+             "You'll then be sent to <strong><a href=\"https://evil%2eexample/\">evil%2eexample</a></strong>."),
+            ('my-app://callback',
+             "You'll then be sent to the app that opens <strong>my-app:</strong> links."),
+            (oauth_server.OOB_REDIRECT_URI,
+             "You'll then get a code to enter into the app."),
+        ):
+            with self.subTest(uri=uri):
+                app = self.register_app(redirect_uris=uri)
+                qs = self.authorize_query(app['client_id'], redirect_uri=uri)
+                resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+                self.assertEqual(200, resp.status_code)
+                self.assert_multiline_in(expected, resp.get_data(as_text=True))
 
     def test_authorize_shows_existing_logins_and_fresh_login_forms(self):
         """If the browser already has a Bridgy Fed session login, /oauth/authorize
@@ -510,9 +521,9 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         self.assertNotEqual(tokens[0], tokens[1])
 
     def test_oob_flow(self):
-        app = self.register_app(redirect_uris=mastodon_oauth.OOB_REDIRECT_URI)
+        app = self.register_app(redirect_uris=oauth_server.OOB_REDIRECT_URI)
         qs = self.authorize_query(app['client_id'],
-                                  redirect_uri=mastodon_oauth.OOB_REDIRECT_URI)
+                                  redirect_uri=oauth_server.OOB_REDIRECT_URI)
         resp = self.login_raw(app['client_id'], authorize_qs=qs)
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
         self.assertNotIn('Location', resp.headers)
@@ -525,7 +536,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         payload = jwt.decode(match.group(1), algorithms=[oauth_server.JWT_ALG],
                              key=webutil.models.ENCRYPTED_PROPERTY_KEYS_BYTES[0])
         self.assertIsNotNone(payload)
-        self.assertEqual(mastodon_oauth.OOB_REDIRECT_URI, payload['redirect_uri'])
+        self.assertEqual(oauth_server.OOB_REDIRECT_URI, payload['redirect_uri'])
 
     def test_pkce(self):
         app = self.register_app()

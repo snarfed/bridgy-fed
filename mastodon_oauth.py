@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 CLIENT_TYP = 'mastodon-oauth-client'
 TOKEN_TYP = 'mastodon-oauth-token'
 CODE_TYP = 'mastodon-oauth-code'
-OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob'
 BAD_REDIRECT_SCHEMES = ('javascript', 'data', 'file', 'vbscript')
 
 # Maps scope to English description. Mastodon's scopes, minus admin:*, push, and
@@ -174,7 +173,7 @@ class AuthorizationCodeGrant(oauth_server.JwtAuthorizationCodeGrant):
 
     def create_authorization_response(self, redirect_uri, grant_user):
         # out of band flow for non-web clients that can't show a webview
-        if redirect_uri == OOB_REDIRECT_URI:
+        if redirect_uri == oauth_server.OOB_REDIRECT_URI:
             logger.info('oob flow, rendering an authorization code')
 
             if not grant_user:

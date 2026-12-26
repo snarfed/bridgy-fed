@@ -66,6 +66,9 @@ JWT_ALG = 'HS256'
 # https://indieweb.org/scope#Micropub_Scopes
 INDIEAUTH_SCOPE = 'profile create update delete media'
 
+# out of band: we show the user the code, and they copy it into the app
+OOB_REDIRECT_URI = 'urn:ietf:wg:oauth:2.0:oob'
+
 
 def log_request_response(fn):
     """Logs the full request and response for this view."""
@@ -526,10 +529,14 @@ class Proxy:
 
         # client_name and client_uri are self-asserted, so show where the code
         # will actually go
-        redirect_url = redirect_host = None
+        redirect_url = redirect_host = redirect_scheme = None
+        parsed = urlparse(grant.redirect_uri)
         if util.is_web(grant.redirect_uri):
             redirect_url = urljoin(grant.redirect_uri, '/')
-            redirect_host = util.domain_from_link(grant.redirect_uri, minimize=False)
+            # not util.domain_from_link, it returns None for some hosts, eg [::1]
+            redirect_host = parsed.hostname
+        elif grant.redirect_uri != OOB_REDIRECT_URI:
+            redirect_scheme = parsed.scheme
 
         return common.render_template(
             'oauth_login.html',
@@ -537,6 +544,7 @@ class Proxy:
             client_url=client_uri,
             redirect_url=redirect_url,
             redirect_host=redirect_host,
+            redirect_scheme=redirect_scheme,
             state=request.query_string.decode(),
             permissions=cls.describe_scopes(grant.request.scope),
             existing_logins=logins,

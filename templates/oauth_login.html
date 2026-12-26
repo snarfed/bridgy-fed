@@ -8,6 +8,7 @@ Login prompt for our OAuth servers. Vars:
    client_url (str, optional)
    redirect_url (str, optional): root URL of the redirect_uri
    redirect_host (str, optional): domain of the redirect_uri
+   redirect_scheme (str, optional): scheme of the redirect_uri, if it's not web
    existing_logins (sequence of User)
    state (str)
    permissions (sequence of str; English descriptions of the client's requested scopes
@@ -31,6 +32,10 @@ Login prompt for our OAuth servers. Vars:
 
 {% if redirect_host %}
 <p class="row big">You'll then be sent to <strong><a href="{{ redirect_url }}">{{ redirect_host }}</a></strong>.</p>
+{% elif redirect_scheme %}
+<p class="row big">You'll then be sent to the app that opens <strong>{{ redirect_scheme }}:</strong> links.</p>
+{% else %}
+<p class="row big">You'll then get a code to enter into the app.</p>
 {% endif %}
 
 <p class="row big">Choose an account:</p>
