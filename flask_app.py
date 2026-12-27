@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 import arroba.server
 from arroba import xrpc_identity, xrpc_actor, xrpc_repo, xrpc_server, xrpc_sync
-from flask import Blueprint, Flask, g, request
+from flask import Flask, g, request
 from flask_caching import Cache
 from werkzeug.middleware.proxy_fix import ProxyFix
 from google.api_core.exceptions import PermissionDenied
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 app_dir = Path(__file__).parent
 
-app = Flask(__name__, static_folder='static')
+app = Flask(__name__, static_folder=None)
 app.template_folder = './templates'
 app.json.compact = False
 app.config.from_pyfile(app_dir / 'config.py')
@@ -82,20 +82,20 @@ app.register_error_handler(Exception, flask_util.handle_exception)
 app.register_error_handler(PermissionDenied, flask_util.handle_read_only_permission_denied)
 
 od_path = Path(oauth_dropins.__file__).parent
-app.register_blueprint(Blueprint(
-    'oauth_dropins_static', __name__, static_folder=od_path / 'static',
-    static_url_path='/oauth_dropins_static'))
-app.register_blueprint(Blueprint(
-    'oauth_dropins_fonts', __name__, static_folder=od_path / 'fonts',
-    static_url_path='/fonts'))
 
-@app.get('/.well-known/security.txt')
-def security_txt():
-    return app.send_static_file('security.txt')
-
+@app.get('/static/<path:filename>')
 @app.get('/<any(favicon.ico,robots.txt):filename>')
+@app.get('/.well-known/<any(security.txt):filename>')
 def static_file(filename):
-    return app.send_static_file(filename)
+    return flask_util.send_static(app_dir / 'static', filename)
+
+@app.get('/oauth_dropins_static/<path:filename>')
+def oauth_dropins_static(filename):
+    return flask_util.send_static(od_path / 'static', filename)
+
+@app.get('/fonts/<path:filename>')
+def oauth_dropins_fonts(filename):
+    return flask_util.send_static(od_path / 'fonts', filename)
 
 
 # don't redirect API requests with blank path elements
