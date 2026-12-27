@@ -359,20 +359,20 @@ def subscribe():
                     events.put(event)
 
                 elif type in ('app.bsky.feed.repost', 'so.sprk.feed.repost'):
-                    if is_ours(event.record['subject'], native=True):
+                    if is_ours(event.record.get('subject'), native=True):
                         events.put(event)
 
                 elif type in ('app.bsky.feed.like', 'so.sprk.feed.like'):
-                    if is_ours(event.record['subject'], native=False):
+                    if is_ours(event.record.get('subject'), native=False):
                         events.put(event)
 
                 elif type in ('app.bsky.graph.block', 'app.bsky.graph.follow'):
-                    if is_ours(event.record['subject'], native=False):
+                    if is_ours(event.record.get('subject'), native=False):
                         events.put(event)
 
                 elif type in ('app.bsky.feed.post', 'so.sprk.feed.reply'):
                     reply = event.record.get('reply')
-                    if not reply or is_ours(reply['parent'], native=True):
+                    if not reply or is_ours(reply.get('parent'), native=True):
                         events.put(event)
 
                 # other lexicon that we support (checked earlier). go ahead and try
@@ -385,7 +385,7 @@ def subscribe():
                 # replies/quotes/mentions of bridged users, so that we can DM them a
                 # notification
                 if type == 'app.bsky.graph.follow':
-                    if event.record['subject'] in protocol_bot_dids:
+                    if event.record.get('subject') in protocol_bot_dids:
                         events.put(event)
 
                 elif type in ('app.bsky.feed.post', 'so.sprk.feed.reply'):
@@ -394,7 +394,7 @@ def subscribe():
                         subjects.append(reply.get('parent'))
                     if embed := event.record.get('embed'):
                         if embed.get('$type') == 'app.bsky.embed.record':
-                            subjects.append(embed['record'])
+                            subjects.append(embed.get('record'))
                     for facet in event.record.get('facets', []):
                         for feat in facet.get('features', []):
                             if feat.get('$type') in (

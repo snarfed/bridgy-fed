@@ -251,6 +251,31 @@ class ATProtoFirehoseSubscribeTest(ATProtoTestCase):
             'createdAt': '2026-10-06T11:57:15.908Z',
         }, repo='did:plc:other')
 
+    def test_missing_required_fields(self):
+        for repo, record in (
+                # bridged
+                ('did:plc:user', {'$type': 'app.bsky.feed.repost'}),
+                ('did:plc:user', {'$type': 'app.bsky.feed.like'}),
+                ('did:plc:user', {'$type': 'app.bsky.graph.block'}),
+                ('did:plc:user', {'$type': 'app.bsky.graph.follow'}),
+                ('did:plc:user', {
+                    '$type': 'app.bsky.feed.post',
+                    'reply': {'root': {'uri': '-'}},
+                }),
+                # not bridged
+                ('did:plc:bob', {'$type': 'app.bsky.graph.follow'}),
+                ('did:plc:bob', {
+                    '$type': 'app.bsky.feed.post',
+                    'reply': {'root': {'uri': '-'}},
+                }),
+                ('did:plc:bob', {
+                    '$type': 'app.bsky.feed.post',
+                    'embed': {'$type': 'app.bsky.embed.record'},
+                }),
+        ):
+            with self.subTest(repo=repo, record=record):
+                self.assert_doesnt_enqueue(record, repo=repo)
+
     def test_create_store_record_type(self):
         self.assertIn('community.lexicon.payments.webMonetization',
                       ATProto.STORE_RECORD_TYPES)
