@@ -253,12 +253,10 @@ Create, edit, delete, and repost posts<br>
             with self.subTest(scope=scope):
                 qs = self.authorize_query(app['client_id'], scope=scope)
                 resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-                self.assertEqual(303, resp.status_code)
-                location = urlparse(resp.headers['Location'])
-                self.assertEqual('app.example', location.netloc)
-                query = parse_qs(location.query)
-                self.assertEqual(['invalid_scope'], query['error'])
-                self.assertEqual(['xyz'], query['state'])
+                # shouldn't redirect before login, that would be an open redirect
+                self.assertEqual(400, resp.status_code)
+                self.assertNotIn('Location', resp.headers)
+                self.assertEqual('invalid_scope', resp.json['error'])
 
     def test_token_scope(self):
         for registered, requested, expected in (

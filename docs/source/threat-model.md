@@ -164,7 +164,8 @@ Web app:
 * **C12: HTML escaping and CSP.** Templates use Jinja autoescaping, and HTML we build in Python, including flashed messages, uses `markupsafe.Markup`, which escapes interpolated values. Our Content-Security-Policy only allows scripts from our own origin, with no inline scripts or `eval`, and we never serve user-controlled content as scripts: media is redirect-only, and responses are `nosniff`. (WEB-1)
 * **C13: No open redirects.** Redirect endpoints only redirect to bridged users' own domains and a fixed list of hosts. Remote follow only redirects to `http` and `https` subscribe templates from the follower's own instance. (WEB-7)
 * **C14: Admin access.** Admin endpoints are behind [IAP](https://cloud.google.com/iap), limited to admins' Google accounts, and only served on `fed.brid.gy`; other hostnames redirect them there. The app also validates IAP's signed JWT header on each request. Our App Engine services are reachable directly via `*.appspot.com`, which skips the load balancer and IAP, so their internal endpoints authenticate requests themselves (C3), and `router` only serves task and cron handlers. The Cloud Run frontend's default `run.app` URL is disabled. (ADM-*, INF-5)
-* **C33: OAuth redirects and consent.** Mastodon API app registration rejects bad `redirect_uris` (`mastodon_oauth.create_app`). Client names and URLs are self-asserted, so the consent page also shows the redirect URI's host (`oauth_server.Proxy.authorize_response`). (WEB-4)
+* **C33: OAuth redirects and consent.** Redirect URIs have to match one that the client registered or published, and we reject malformed ones that browsers might parse differently than we do (`oauth_server.valid_redirect_uri`). We never redirect to an app, even with an error, before the user has responded to the consent page. Client names and URLs are self-asserted, so that page also shows the redirect URI's host or scheme, and the permissions the app is asking for (`oauth_server.Proxy.authorize_response`). Users can only grant access to an account they're logged into in that browser (`oauth_server.Proxy.consent_response`), and can only finish logins that they started in that browser (`oauth_dropins.views.Callback.pop_state`). (WEB-4)
+* **C35: OAuth codes, tokens and scopes.** Authorization codes expire after a minute, only work for the client they were issued to, and are single use, as are ATProto refresh tokens (`oauth_server.mark_used`). ATProto clients must use PAR, PKCE and DPoP, and their access tokens expire after 15 minutes. Both the Mastodon API and our PDS check tokens' scopes on every request (`mastodon_api.auth`, `arroba.permissions`). We only ask users' own servers for the scopes we need. (WEB-4)
 
 Outbound requests and abuse:
 
@@ -198,7 +199,7 @@ Development and operations:
 **KEY-1: Key-encryption key leak (H/L, P1).** Keys are unique per user, but they're all encrypted with the same static key-encryption key (A2), which isn't stored in a KMS or HSM. An attacker with that key and datastore access or code execution could decrypt them all.  
 *Plans:* Move to KMS envelope encryption. Write a recovery playbook. Monitor PLC for unexpected operations on our DIDs. Encourage users to subscribe to an independent PLC notification service, eg [PLC Keeper](https://plckeeper.app/), which keeps working even if Bridgy Fed is compromised.
 
-**KEY-2: Internal keys overly reused (H/M, P1).** The key-encryption key is also the HMAC key for our JWTs, OAuth tokens, and Mastodon HMACs, so if it leaks, all of them are exposed.  
+**KEY-2: Internal keys overly reused (H/M, P1).** The key-encryption key is also the HMAC key for our JWTs, OAuth tokens, and Mastodon HMACs, including client secrets and DPoP nonces, so if it leaks, all of them are exposed.  
 Similarly, the Flask secret key (`config.SECRET_KEY`) is reused for `/admin/memcache/*`, `/admin/sequences/*`, and internal `/webmention`s.  
 *Plan:* derive separate subkeys, or KMS envelope encryption plus a separate token signing key.
 
@@ -237,8 +238,9 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 **WEB-3: Host header poisoning (M/L, P2).** A [past advisory](https://github.com/snarfed/bridgy-fed/security/advisories), fixed.  
 *Plan:* pin absolute URLs to configured domains, reject unknown `Host` headers in the app.
 
-**WEB-4: Bridgy Fed as an OAuth authorization server (H/M, P1)** for Mastodon API and ATProto OAuth clients, authenticating users via their upstream logins. We validate `redirect_uris` and show their hosts. Otherwise, the usual risks, including PKCE and DPoP misuse and code replay (C33).  
-*Plan:* minimal scopes, short token lifetimes, refresh token rotation, a revocation UI, and a dedicated review of the OAuth server.
+**WEB-4: Bridgy Fed as an OAuth authorization server (H/M, P1)** for Mastodon API and ATProto OAuth clients, authenticating users via their upstream logins.
+*Mitigated:* redirect URI tricks, misleading consent prompts, code replay, and overly broad scopes (C33, C35).
+*Plan:* token expiration and revocation, with a UI for users, and a separate signing key (KEY-2).
 
 
 ### 2.5 Admin and internal surfaces
@@ -340,7 +342,7 @@ Currently none.
 2. **Start using Secrets Manager** ([#2495](https://github.com/snarfed/bridgy-fed/issues/2495)), then rotate every secret. (KEY-3)
 3. **Split keys:** KMS envelope encryption for encrypting private keys, and separate keys for tokens, sessions, internal APIs and other apps. (KEY-2, KEY-4)
 4. **PLC monitoring:** alert on any PLC operation we didn't create for the DIDs we host. (KEY-1, KEY-7)
-5. **OAuth server review:** short-lived tokens, refresh rotation, and a revocation UI. (WEB-4)
+5. **OAuth tokens:** expiration, revocation, and a UI for users to disconnect apps. (WEB-4)
 6. **Policy for rotation keys on migrated-out DIDs:** remove after a grace period, or make it an explicit, monitored recovery feature. (KEY-7)
 7. **Operator hygiene:** short-lived credentials. (ADM-6)
 

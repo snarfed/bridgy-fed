@@ -283,7 +283,8 @@ class JsonAwareOAuth2Request(FlaskOAuth2Request):
 
 
 class JsonAwareAuthorizationServer(AuthorizationServer):
-    # return errors to the client immediately, not after the user logs in
+    # raise errors immediately, not after the user logs in. Proxy.authorize_response
+    # shows them to the user instead of redirecting to the client
     defer_anonymous_errors = False
 
     def create_oauth2_request(self, _):
@@ -509,6 +510,10 @@ class Proxy:
             grant = cls.SERVER.get_consent_grant()
         except OAuth2Error as err:
             logger.info(err)
+            # anyone can register a client, so redirecting before the user has done
+            # anything would be an open redirect
+            # https://datatracker.ietf.org/doc/html/rfc9700#section-4.11.2
+            err.redirect_uri = None
             return cls.SERVER.handle_error_response(None, err)
 
         # only offer accounts that are bridged. deny_reason checks the rest

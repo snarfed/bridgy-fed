@@ -281,6 +281,21 @@ class ATProtoOAuthTest(TestCase):
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_authorize_error_doesnt_redirect(self, _):
+        """Redirecting before login would be an open redirect."""
+        qs = urlencode({
+            'client_id': CLIENT_ID,
+            'redirect_uri': REDIRECT_URI,
+            'response_type': 'unknown',
+        })
+        resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
+                               base_url='https://fed.brid.gy/')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertNotIn('Location', resp.headers)
+        self.assertEqual('unsupported_response_type', resp.json['error'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
     def test_authorize_request_uri_other_memcache_key(self, _):
         """request_uri should only be able to read pushed requests."""
         pushed = memcache.pickle_memcache.get(
