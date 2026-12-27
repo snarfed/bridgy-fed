@@ -24,7 +24,6 @@ from oauth_dropins import indieauth
 import oauth_dropins.bluesky
 import oauth_dropins.mastodon
 import oauth_dropins.pixelfed
-from webutil import models
 from webutil.flask_util import (
     canonicalize_request_domain,
     error,
@@ -35,6 +34,7 @@ from webutil.flask_util import (
 from activitypub import ActivityPub
 import atproto
 from common import render_template
+import config
 import domains
 from flask_app import app
 from oauth_server import decode_jwt, encode_jwt, hash_client_id, log_request_response
@@ -115,7 +115,7 @@ def covering_scopes(scope):
 
 
 def client_secret_for(client_id):
-    return hmac.new(models.ENCRYPTED_PROPERTY_KEYS_BYTES[0], client_id.encode(),
+    return hmac.new(config.OAUTH_SECRET_KEY.encode(), client_id.encode(),
                     hashlib.sha256).hexdigest()
 
 

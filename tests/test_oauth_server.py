@@ -28,13 +28,13 @@ from requests_oauth2client import (
     TokenSerializer,
 )
 from webutil.flask_util import get_flashed_messages
-import webutil.models
 from webutil.util import json_dumps
 
 import activitypub
 from activitypub import ActivityPub
 from atproto import ATProto
 import common
+import config
 from flask_app import app
 import mastodon_oauth
 import oauth_server
@@ -179,7 +179,7 @@ class ProxyTest(TestCase):
 
         # decode, force exp into the past, re-encode with the real key, since we
         # can't easily wait 60s in a test
-        key = webutil.models.ENCRYPTED_PROPERTY_KEYS_BYTES[0]
+        key = config.OAUTH_SECRET_KEY
         payload = jwt.decode(code, algorithms=[oauth_server.JWT_ALG], key=key)
         payload['exp'] = int(time.time()) - 1
         expired = jwt.encode(payload, algorithm=oauth_server.JWT_ALG, key=key)

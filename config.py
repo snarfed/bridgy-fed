@@ -41,11 +41,14 @@ if appengine_info.DEBUG:
     ENV = 'development'
     CACHE_TYPE = 'NullCache'
     SECRET_KEY = 'sooper seekret'
+    OAUTH_SECRET_KEY = 'sooper seekret oauth key, must be at least 32 chars'
 
 else:
     ENV = 'production'
     CACHE_TYPE = 'SimpleCache'
     SECRET_KEY = util.read('flask_secret_key')
+    # only deployed to frontend. oauth_server checks that it's set
+    OAUTH_SECRET_KEY = util.read('oauth_secret_key')
 
     logging.getLogger().setLevel(logging.INFO)
     if logging_client := getattr(appengine_config, 'logging_client'):

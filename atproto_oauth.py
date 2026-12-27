@@ -41,7 +41,7 @@ from oauth_dropins import indieauth
 import oauth_dropins.mastodon
 import oauth_dropins.pixelfed
 import requests
-from webutil import flask_util, models, util
+from webutil import flask_util, util
 from webutil.appengine_info import DEBUG, LOCAL_SERVER
 from webutil.flask_util import FlashErrors, get_required_param
 
@@ -49,6 +49,7 @@ import activitypub
 import atproto
 from atproto import ATProto
 from common import CACHE_CONTROL
+import config
 import domains
 from flask_app import app
 import memcache
@@ -617,7 +618,7 @@ def metadata():
 proof_validator = rfc9449.DPoPProofValidator(
     algs=DPOP_ALGS,
     nonce_generator=rfc9449.HMACDPoPNonceGenerator(
-        models.ENCRYPTED_PROPERTY_KEYS_BYTES[0],
+        config.OAUTH_SECRET_KEY,
         max_age=int(DPOP_NONCE_MAX_AGE.total_seconds())),
     replay_cache=MemcacheDPoPReplayCache())
 

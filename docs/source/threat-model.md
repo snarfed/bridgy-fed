@@ -89,9 +89,9 @@ Outside GCP:
 ### 1.3 Assets, in rough order of value
 
 * **A1: GCP IAM, GitHub snarfed account.** Prod access and commit access give an attacker full access to everything.
-* **A2: Key-encryption key.** Decrypts every stored private key (A3). Also signs our JWTs and OAuth tokens.
+* **A2: Key-encryption key.** Decrypts every stored private key (A3). Also signs the JWTs in our notification links.
 * **A3: Per-user keys on most bridged networks.** Would let an attacker impersonate any bridged user on those networks.
-* **A4: Web app session and internal API secrets.** Would let an attacker act as a logged-in user, or as Bridgy Fed itself.
+* **A4: Web app session, internal API, and OAuth token signing secrets.** Would let an attacker act as a logged-in user, or as Bridgy Fed itself.
 * **A5: DNS for brid.gy, TLS certificates.** These control handle resolution, webfinger, and the PDS hostname for every bridged account.
 * **A6: Reputation and federation standing of `*.brid.gy`.** Defederation is a big blow to our ability to function.
 * **A7: User profiles, content, social graph.** Important for data integrity.
@@ -199,9 +199,10 @@ Development and operations:
 **KEY-1: Key-encryption key leak (H/L, P1).** Keys are unique per user, but they're all encrypted with the same static key-encryption key (A2), which isn't stored in a KMS or HSM. An attacker with that key and datastore access or code execution could decrypt them all.  
 *Plans:* Move to KMS envelope encryption. Write a recovery playbook. Monitor PLC for unexpected operations on our DIDs. Encourage users to subscribe to an independent PLC notification service, eg [PLC Keeper](https://plckeeper.app/), which keeps working even if Bridgy Fed is compromised.
 
-**KEY-2: Internal keys overly reused (H/M, P1).** The key-encryption key is also the HMAC key for our JWTs, OAuth tokens, and Mastodon HMACs, including client secrets and DPoP nonces, so if it leaks, all of them are exposed.  
+**KEY-2: Internal keys overly reused (H/M, P1).** The key-encryption key is also the HMAC key for the JWTs in our notification links, so if it leaks, they're exposed too.  
 Similarly, the Flask secret key (`config.SECRET_KEY`) is reused for `/admin/memcache/*`, `/admin/sequences/*`, and internal `/webmention`s.  
-*Plan:* derive separate subkeys, or KMS envelope encryption plus a separate token signing key.
+*Mitigated:* OAuth tokens, authorization codes, client ids and secrets, and DPoP nonces have their own independent signing key, `config.OAUTH_SECRET_KEY`, which is only deployed to the web frontend service.  
+*Plan:* separate keys for notification link JWTs and internal APIs, and KMS envelope encryption for the key-encryption key.
 
 **KEY-3: Secrets handling (H/M, P1).** Production secrets aren't yet in a secrets manager.  
 *Plan:* move them to Secret Manager, loaded at runtime, then rotate everything.
@@ -239,8 +240,8 @@ Sharing this trust boundary is necessary right now because Bounce and Bridgy Fed
 *Plan:* pin absolute URLs to configured domains, reject unknown `Host` headers in the app.
 
 **WEB-4: Bridgy Fed as an OAuth authorization server (H/M, P1)** for Mastodon API and ATProto OAuth clients, authenticating users via their upstream logins.
-*Mitigated:* redirect URI tricks, misleading consent prompts, code replay, and overly broad scopes (C33, C35).
-*Plan:* token expiration and revocation, with a UI for users, and a separate signing key (KEY-2).
+*Mitigated:* redirect URI tricks, misleading consent prompts, code replay, overly broad scopes (C33, C35), and sharing a signing key with other uses (KEY-2).
+*Plan:* token expiration and revocation, with a UI for users.
 
 
 ### 2.5 Admin and internal surfaces
@@ -340,7 +341,7 @@ Currently none.
 
 1. **Narrow access:** Narrow GCP runtime service accounts to least privilege. (INF-1)
 2. **Start using Secrets Manager** ([#2495](https://github.com/snarfed/bridgy-fed/issues/2495)), then rotate every secret. (KEY-3)
-3. **Split keys:** KMS envelope encryption for encrypting private keys, and separate keys for tokens, sessions, internal APIs and other apps. (KEY-2, KEY-4)
+3. **Split keys:** KMS envelope encryption for encrypting private keys, and separate keys for notification links, sessions, internal APIs and other apps. (KEY-2, KEY-4)
 4. **PLC monitoring:** alert on any PLC operation we didn't create for the DIDs we host. (KEY-1, KEY-7)
 5. **OAuth tokens:** expiration, revocation, and a UI for users to disconnect apps. (WEB-4)
 6. **Policy for rotation keys on migrated-out DIDs:** remove after a grace period, or make it an explicit, monitored recovery feature. (KEY-7)

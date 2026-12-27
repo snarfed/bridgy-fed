@@ -42,7 +42,7 @@ from oauth_dropins import indieauth
 from oauth_dropins.bluesky import BlueskyAuth
 from oauth_dropins.mastodon import MastodonAuth
 from oauth_dropins.pixelfed import PixelfedAuth
-from webutil import models, util
+from webutil import util
 from webutil.flask_util import flash
 from webutil.util import json_dumps
 from werkzeug.exceptions import HTTPException
@@ -51,6 +51,7 @@ from activitypub import ActivityPub
 import atproto
 from atproto import ATProto
 import common
+import config
 import domains
 import memcache
 import pages
@@ -59,6 +60,10 @@ from web import Web
 logger = logging.getLogger(__name__)
 
 JWT_ALG = 'HS256'
+
+# an empty key would let anyone forge tokens
+if len(config.OAUTH_SECRET_KEY or '') < 32:
+    raise RuntimeError('oauth_secret_key is missing or under 32 characters')
 
 # https://micropub.spec.indieweb.org/#scope
 # https://indieauth.spec.indieweb.org/#requesting-profile-information
@@ -104,14 +109,13 @@ def log_request_response(fn):
 
 
 def encode_jwt(val):
-    return jwt.encode(val, key=models.ENCRYPTED_PROPERTY_KEYS_BYTES[0], algorithm=JWT_ALG)
+    return jwt.encode(val, key=config.OAUTH_SECRET_KEY, algorithm=JWT_ALG)
 
 
 def decode_jwt(val, typ):
     """Decodes a JWT and checks its ``typ``."""
     try:
-        payload = jwt.decode(val, key=models.ENCRYPTED_PROPERTY_KEYS_BYTES[0],
-                             algorithms=[JWT_ALG])
+        payload = jwt.decode(val, key=config.OAUTH_SECRET_KEY, algorithms=[JWT_ALG])
     except jwt.InvalidTokenError as e:
         logger.info(f'decode failed for {util.redact(val)}: {e}')
         return None

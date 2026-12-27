@@ -7,13 +7,13 @@ import jwt
 from oauth_dropins import indieauth
 from oauth_dropins.mastodon import MastodonApp, MastodonAuth
 from webutil import util
-import webutil.models
 from webutil.testutil import requests_response
 from webutil.util import json_dumps
 
 from . import testutil
 from activitypub import ActivityPub
 import common
+import config
 import mastodon_oauth
 import oauth_server
 from web import Web
@@ -536,7 +536,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         self.assertIn(f'data-copy="{match.group(1)}"', body)
 
         payload = jwt.decode(match.group(1), algorithms=[oauth_server.JWT_ALG],
-                             key=webutil.models.ENCRYPTED_PROPERTY_KEYS_BYTES[0])
+                             key=config.OAUTH_SECRET_KEY)
         self.assertIsNotNone(payload)
         self.assertEqual(oauth_server.OOB_REDIRECT_URI, payload['redirect_uri'])
 
