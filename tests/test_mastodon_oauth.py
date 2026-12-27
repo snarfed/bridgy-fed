@@ -146,6 +146,12 @@ class MastodonOAuthTest(TestCase):
         self.assertTrue(resp.json['client_id'])
         self.assertTrue(resp.json['client_secret'])
 
+    def test_register_app_json_not_object(self):
+        for body in ['x'], 'x', 5, True:
+            with self.subTest(body=body):
+                resp = self.client.post('/api/v1/apps', json=body, base_url=BASE_URL)
+                self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+
     def test_register_app_json_redirect_uris_array(self):
         resp = self.client.post('/api/v1/apps', json={
             'client_name': 'My App',

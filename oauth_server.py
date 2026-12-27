@@ -117,7 +117,7 @@ def decode_jwt(val, typ):
         return None
 
     if payload.get('typ') != typ:
-        logger.info(f"expected type {typ} but got {payload['typ']} in {util.redact(val)}")
+        logger.info(f"expected type {typ} but got {payload.get('typ')} in {util.redact(val)}")
         return None
 
     return payload
@@ -164,7 +164,9 @@ def valid_redirect_uri(uri):
         return False
 
     try:
-        scheme = urlparse(uri).scheme
+        parsed = urlparse(uri)
+        parsed.port  # raises ValueError if it's invalid
+        scheme = parsed.scheme
     except ValueError:
         return False
 
@@ -272,6 +274,9 @@ class JsonAwareOAuth2Request(FlaskOAuth2Request):
     def __init__(self, flask_request):
         super().__init__(flask_request)
         if flask_request.is_json and (data := flask_request.get_json(silent=True)):
+            if (not isinstance(data, dict)
+                    or not all(isinstance(val, str | None) for val in data.values())):
+                raise InvalidRequestError('JSON body must be an object with string values')
             self._json_data = data
             self.payload = BasicOAuth2Payload(data)
 

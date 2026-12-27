@@ -34,7 +34,7 @@ from domains import DOMAINS, PRIMARY_DOMAIN
 from flask_app import app
 import ids
 import mastodon_oauth
-from mastodon_oauth import covering_scopes, require_oauth
+from mastodon_oauth import covering_scopes, request_params, require_oauth
 import memcache
 import models
 from models import Follower, Object, PROTOCOLS
@@ -1522,7 +1522,7 @@ def statuses_create(user, source):
     """
     https://docs.joinmastodon.org/methods/statuses/#create
     """
-    params = request.get_json(silent=True) or request.values
+    params = request_params()
     media_ids = (params.get('media_ids') or [] if request.is_json
                  else params.getlist('media_ids[]'))
     fields = params_to_as1(params)
@@ -1571,7 +1571,7 @@ def statuses_create(user, source):
 @app.put('/api/v1/statuses/<path:id>', provide_automatic_options=False)
 @auth('write:statuses', granary_source=True)
 def statuses_update(user, source, id):
-    params = request.get_json(silent=True) or request.values
+    params = request_params()
     media_ids = (params.get('media_ids') if request.is_json
                  else params.getlist('media_ids[]') or None)
     fields = params_to_as1(params)
@@ -1866,7 +1866,7 @@ def media_update(user, id):
     if not (obj := load_media(user, id)):
         error('Media not found', status=404)
 
-    params = request.get_json(silent=True) or request.values
+    params = request_params()
     obj.our_as1['displayName'] = params.get('description')
     obj.put()
     return to_media_attachment(obj.our_as1, id)

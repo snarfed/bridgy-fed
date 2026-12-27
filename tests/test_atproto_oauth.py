@@ -244,6 +244,25 @@ class ATProtoOAuthTest(TestCase):
         self.assertEqual(201, resp.status_code, resp.get_data(as_text=True))
         self.assertTrue(resp.json['request_uri'])
 
+    def test_json_body_not_object(self):
+        for path in '/oauth/atproto/par', '/oauth/atproto/token':
+            for body in ['x'], 'x', 5, True:
+                with self.subTest(path=path, body=body):
+                    resp = self.client.post(path, json=body,
+                                            base_url='https://atproto.brid.gy/')
+                    self.assertEqual(400, resp.status_code,
+                                     resp.get_data(as_text=True))
+                    self.assertEqual('invalid_request', resp.json['error'])
+
+    def test_json_body_non_string_param(self):
+        for param in 'client_id', 'code_challenge', 'response_type', 'scope':
+            for val in ['x'], {'x': 'y'}, 5:
+                with self.subTest(param=param, val=val):
+                    resp = self.par(json=True, **{param: val})
+                    self.assertEqual(400, resp.status_code,
+                                     resp.get_data(as_text=True))
+                    self.assertEqual('invalid_request', resp.json['error'])
+
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
     @patch.object(util.session, 'post',
@@ -753,6 +772,16 @@ app.example
         resp = self.par(client_id=client_id,
                         redirect_uri='http://127.0.0.1/callback')
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+
+    @patch.object(util.session, 'get',
+                  side_effect=AssertionError('should not fetch anything'))
+    def test_malformed_client_id_rejected(self, _):
+        for client_id in ('http://localhost:99999', 'http://localhost:bad',
+                          'https://[bad/client-metadata.json'):
+            with self.subTest(client_id=client_id):
+                resp = self.par(client_id=client_id)
+                self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual('invalid_client', resp.json['error'])
 
     @patch.object(util.session, 'get',
                   side_effect=AssertionError('should not fetch anything'))

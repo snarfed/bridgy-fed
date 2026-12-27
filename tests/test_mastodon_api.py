@@ -2448,6 +2448,22 @@ class MastodonApiTest(TestCase):
             },
         }, mock_post.call_args.kwargs['json'])
 
+    def test_json_body_not_object(self):
+        user = self.make_atproto_user()
+        Object(id=mastodon_api.media_object_id(user, BLOB_CID), our_as1={
+            'objectType': 'image',
+        }).put()
+
+        for method, path in (
+                ('POST', '/api/v1/statuses'),
+                ('PUT', '/api/v1/statuses/fake:post'),
+                ('PUT', f'/api/v1/media/{BLOB_CID}'),
+        ):
+            for body in ['x'], 'x', 5, True:
+                with self.subTest(method=method, path=path, body=body):
+                    resp = self.request(path, method=method, user=user, json=body)
+                    self.assertEqual(400, resp.status_code, resp.json)
+
     @patch.object(util.session, 'post')
     def test_statuses_create_media_not_found(self, mock_post):
         user = self.make_atproto_user()

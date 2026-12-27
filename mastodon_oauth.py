@@ -310,10 +310,22 @@ def metadata():
     return metadata
 
 
+def request_params():
+    """Returns the current request's parameters, from its JSON body, form, or query.
+
+    Returns:
+      dict:
+    """
+    params = request.get_json(silent=True) or request.values
+    if not isinstance(params, dict):
+        error('JSON body must be an object', status=400)
+    return params
+
+
 @app.post('/api/v1/apps')
 @log_request_response
 def create_app():
-    params = request.get_json(silent=True) or request.values
+    params = request_params()
 
     if not (client_name := params.get('client_name')):
         error('Missing required parameter: client_name', status=400)

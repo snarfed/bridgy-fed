@@ -220,6 +220,9 @@ class ProxyTest(TestCase):
         })
         self.assertEqual(400, self.token(token).status_code)
 
+    def test_decode_jwt_without_typ(self):
+        self.assertIsNone(oauth_server.decode_jwt(oauth_server.encode_jwt({'x': 'y'}), 'z'))
+
     def test_valid_redirect_uri(self):
         for uri in (
             'https://app.example',
@@ -246,6 +249,8 @@ class ProxyTest(TestCase):
             'https://good.example@evil.example/',
             'https://good.example:pw@evil.example/',
             'https://[evil.example/',
+            'https://evil.example:99999/',
+            'https://evil.example:bad/',
             r'my-app:\\evil.example',
             '//evil.example/',
             '/callback',

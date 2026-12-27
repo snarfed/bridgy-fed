@@ -184,7 +184,13 @@ class ClientIdMetadataDocument(cimd.ClientIdMetadataDocument):
             return None
 
     def resolve_client_id_metadata_document(self, client_id):
-        parsed = urllib.parse.urlparse(client_id.rstrip('/'))
+        try:
+            parsed = urllib.parse.urlparse(client_id.rstrip('/'))
+            parsed.port  # raises ValueError if it's invalid
+        except ValueError as e:
+            logger.info(f'Invalid client_id {client_id} : {e}')
+            return None
+
         if not (parsed.scheme == 'http'
                 and parsed.hostname == 'localhost'
                 and not parsed.port
