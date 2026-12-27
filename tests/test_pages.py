@@ -1485,6 +1485,7 @@ quoting
         appengine_info.READ_ONLY = True
         resp = self.client.get('/login')
         self.assertEqual(503, resp.status_code)
+        self.assertNotIn('Cache-Control', resp.headers)
         body = resp.get_data(as_text=True)
         self.assertIn('planned maintenance', body)
         self.assertNotIn('/oauth/bluesky/start', body)
