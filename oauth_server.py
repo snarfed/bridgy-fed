@@ -22,6 +22,7 @@ from authlib.oauth2 import OAuth2Error
 from authlib.oauth2.rfc6749 import (
     AuthorizationCodeGrant,
     AuthorizationCodeMixin,
+    InvalidClientError,
     InvalidGrantError,
     InvalidRequestError,
     MissingAuthorizationError,
@@ -530,7 +531,11 @@ class Proxy:
             # anyone can register a client, so redirecting to it before the user has
             # done anything would be an open redirect
             # https://datatracker.ietf.org/doc/html/rfc9700#section-4.11.2
-            flash("This login request expired or isn't valid. Go back to the app and try again.")
+            if isinstance(err, InvalidClientError):
+                # many Mastodon apps cache their client id and never re-register
+                flash("Bridgy Fed doesn't recognize this app's registration. Clear the app's data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.")
+            else:
+                flash("This login request expired or isn't valid. Go back to the app and try again.")
             return redirect('/')
 
         # only offer accounts that are bridged. deny_reason checks the rest
