@@ -1926,7 +1926,9 @@ def timelines_home(user):
 
 @app.get('/api/v1/timelines/public', provide_automatic_options=False)
 @auth('read:statuses')
-@cache_global
+# local depends on the user's network
+@memcache.memoize(key=lambda user, **_: f'{user.LABEL} {request.full_path}',
+                  expire=MEMOIZE_EXPIRATION)
 def timelines_public(user):
     local = bool_param('local')
     remote = bool_param('remote')

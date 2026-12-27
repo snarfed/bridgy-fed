@@ -4371,6 +4371,26 @@ class MastodonApiTest(TestCase):
                 self.assertEqual(200, resp.status_code, resp.json)
                 self.assert_equals(expected, [s['content'] for s in resp.json])
 
+    def test_timelines_public_local_different_networks(self):
+        web_user = self.make_user('user.com', cls=Web,
+                                  enabled_protocols=['activitypub'])
+        Object(id='fake:post', source_protocol='fake', our_as1={
+            'objectType': 'note',
+            'author': 'fake:alice',
+            'content': 'from alice',
+        }).put()
+        Object(id='http://user.com/post', source_protocol='web', our_as1={
+            'objectType': 'note',
+            'author': 'https://user.com/',
+            'content': 'from web',
+        }).put()
+
+        for user, expected in (self.user, 'from alice'), (web_user, 'from web'):
+            with self.subTest(user=user.key.id()):
+                resp = self.get('/api/v1/timelines/public?local=true', user=user)
+                self.assertEqual(200, resp.status_code, resp.json)
+                self.assertEqual([expected], [s['content'] for s in resp.json])
+
     def test_timelines_public_only_media(self):
         Object(id='fake:post', our_as1={
             'objectType': 'note',
