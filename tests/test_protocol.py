@@ -191,6 +191,21 @@ class ProtocolTest(TestCase):
         mock_get.assert_called_once()
 
     @patch.object(util.session, 'get')
+    def test_for_id_fetch_fails_doesnt_cache_domain(self, mock_get):
+        mock_get.side_effect = [
+            requests.ConnectionError('foo'),
+            self.as2_resp({**ACTOR, 'id': 'http://ap.org/actor'}),
+        ]
+        self.assertIsNone(Protocol.for_id('http://ap.org/post', remote=True))
+        self.assertEqual(ActivityPub,
+                         Protocol.for_id('http://ap.org/actor', remote=True))
+
+        # success should be cached for the whole domain
+        self.assertEqual(ActivityPub,
+                         Protocol.for_id('http://ap.org/other', remote=True))
+        self.assertEqual(2, mock_get.call_count)
+
+    @patch.object(util.session, 'get')
     def test_for_id_web_fetch(self, mock_get):
         mock_get.return_value = ACTOR_HTML_RESP
         self.assertEqual(Web, Protocol.for_id('http://web.site/'))

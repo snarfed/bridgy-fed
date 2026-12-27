@@ -157,7 +157,8 @@ def memoize_key(fn, *args, _version=MEMOIZE_VERSION, **kwargs):
 
 NONE = ()  # empty tuple
 
-def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION):
+def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION,
+            cache_none=True):
     """Memoize function decorator that stores the cached value in memcache.
 
     Args:
@@ -171,6 +172,8 @@ def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION):
       version (int): overrides our default version number in the memcache key.
         Bumping this version can have the same effect as clearing the cache for
         just the affected function.
+      cache_none (bool): whether to cache ``None`` return values. If False,
+        ``None``s that are already cached are ignored.
     """
     expire = int(expire.total_seconds()) if expire else 0
 
@@ -187,7 +190,7 @@ def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION):
 
             if pickle_memcache and cache_key:
                 val = pickle_memcache.get(cache_key)
-                if val is not None:
+                if val is not None and (cache_none or val != NONE):
                     logger.debug(f'cache hit {cache_key} {repr(val)[:100]}')
                     return None if val == NONE else val
                 else:
@@ -198,7 +201,7 @@ def memoize(expire=None, key=None, write=True, version=MEMOIZE_VERSION):
             if pickle_memcache and cache_key:
                 write_cache = (write if isinstance(write, bool)
                                else write(*args, **kwargs))
-                if write_cache:
+                if write_cache and (cache_none or val is not None):
                     logger.debug(f'cache set {cache_key} {repr(val)[:100]}')
                     pickle_memcache.set(cache_key, NONE if val is None else val,
                                         expire=expire)

@@ -431,8 +431,10 @@ class Protocol:
 
     # normalize so that for_id(id) and for_id(id, remote=True) share a cache key
     @cached(LRUCache(20000), lock=Lock(), key=lambda id, remote=True: (id, remote))
+    # the memcache key is the whole domain, so don't cache None, since that may just
+    # mean that we failed to fetch this one id
     @memcache.memoize(key=_for_id_memcache_key, write=lambda id, remote=True: remote,
-                      version=3)
+                      version=3, cache_none=False)
     @staticmethod
     def for_id(id, remote=True):
         """Returns the protocol for a given id.

@@ -13,6 +13,7 @@ from memcache import (
     evict_memoize,
     memoize,
     memoize_key,
+    NONE,
     pickle_memcache,
     task_eta,
 )
@@ -90,6 +91,30 @@ class MemcacheTest(TestCase):
         self.assertEqual(['a'], calls)
         self.assertIsNone(foo('a'))
         self.assertEqual(['a'], calls)
+
+    def test_memoize_cache_none_false(self):
+        calls = []
+
+        @memoize(cache_none=False)
+        def foo(x):
+            calls.append(x)
+            return None if len(calls) == 1 else x
+
+        self.assertIsNone(foo('a'))
+        self.assertEqual(['a'], calls)
+        self.assertEqual('a', foo('a'))
+        self.assertEqual(['a', 'a'], calls)
+        self.assertEqual('a', foo('a'))
+        self.assertEqual(['a', 'a'], calls)
+
+    def test_memoize_cache_none_false_ignores_existing(self):
+        def foo(x):
+            return x
+
+        pickle_memcache.set(memoize_key(foo, 'a'), NONE)
+        self.assertIsNone(memoize()(foo)('a'))
+        self.assertEqual('a', memoize(cache_none=False)(foo)('a'))
+        self.assertEqual('a', pickle_memcache.get(memoize_key(foo, 'a')))
 
     def test_memoize_key_normalizes_to_signature(self):
         def foo(x, y=2, z=3):
