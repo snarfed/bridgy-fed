@@ -50,6 +50,26 @@ commands:
               --output-file=/tmp/gcp_creds.json
             gcloud -q auth login --cred-file=/tmp/gcp_creds.json
 
+  # When a job on main fails, start a Claude Code session to investigate. No-op
+  # if the CLAUDE_FIRE_* env vars aren't set. Must be the last step in a job!
+  # https://code.claude.com/docs/en/routines#add-an-api-trigger
+  claude-triage:
+    steps:
+      - run:
+          name: Trigger Claude triage
+          when: on_fail
+          command: |
+            if [ "$CIRCLE_BRANCH" != main ] || [ -z "$CLAUDE_FIRE_URL" ] || [ -z "$CLAUDE_FIRE_TOKEN" ]; then
+              echo 'not on main, or CLAUDE_FIRE_* not set, skipping'
+              exit 0
+            fi
+
+            curl --fail --silent --show-error --max-time 30 -X POST "$CLAUDE_FIRE_URL" \
+              -H "Authorization: Bearer $CLAUDE_FIRE_TOKEN" \
+              -H 'anthropic-version: 2026-10-21' \
+              -H 'Content-Type: application/json' \
+              -d "{\"text\": \"CircleCI run << pipeline.id >> job $CIRCLE_JOB commit $CIRCLE_SHA1\"}"
+
 
 jobs:
   test:
@@ -138,6 +158,8 @@ jobs:
 
       - store_artifacts:
           path: /tmp/coverage_html
+
+      - claude-triage
 
 
   deploy-frontend:
