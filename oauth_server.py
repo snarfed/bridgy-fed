@@ -284,7 +284,7 @@ class JsonAwareOAuth2Request(FlaskOAuth2Request):
 
 class JsonAwareAuthorizationServer(AuthorizationServer):
     # raise errors immediately, not after the user logs in. Proxy.authorize_response
-    # shows them to the user instead of redirecting to the client
+    # sends the user to the home page instead of redirecting to the client
     defer_anonymous_errors = False
 
     def create_oauth2_request(self, _):
@@ -458,6 +458,8 @@ class Proxy:
 
         If :meth:`deny_reason` rejects ``grant_user``, flashes the reason and
         redirects to the home page, which shows it, instead of back to the client.
+        Same if the request is expired or invalid and doesn't have a usable redirect
+        URI. Other errors go back to the client.
 
         Args:
           grant_user (models.User): the resolved Bridgy Fed user, or None to deny
@@ -486,6 +488,12 @@ class Proxy:
         location, _ = util.remove_query_param(location, 'code')
         body = resp.get_data(as_text=True) if resp.status_code >= 400 else ''
         logger.info(f'<< {resp.status_code} {body} Location: {location}')
+
+        # we couldn't return this error to the client
+        if resp.status_code >= 400:
+            flash("This login request expired or isn't valid. Go back to the app and try again.")
+            return redirect('/')
+
         return resp
 
     @classmethod
@@ -510,11 +518,11 @@ class Proxy:
             grant = cls.SERVER.get_consent_grant()
         except OAuth2Error as err:
             logger.info(err)
-            # anyone can register a client, so redirecting before the user has done
-            # anything would be an open redirect
+            # anyone can register a client, so redirecting to it before the user has
+            # done anything would be an open redirect
             # https://datatracker.ietf.org/doc/html/rfc9700#section-4.11.2
-            err.redirect_uri = None
-            return cls.SERVER.handle_error_response(None, err)
+            flash("This login request expired or isn't valid. Go back to the app and try again.")
+            return redirect('/')
 
         # only offer accounts that are bridged. deny_reason checks the rest
         keys = [key for l in pages.get_logins()

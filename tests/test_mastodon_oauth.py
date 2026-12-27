@@ -106,11 +106,11 @@ class MastodonOAuthTest(TestCase):
         qs = self.authorize_query(app['client_id']) + '&scope=read&scope=write'
 
         resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-        self.assertEqual(400, resp.status_code)
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
         resp = self.client.post('/oauth/authorize', base_url=BASE_URL,
                                 data={'state': qs})
-        self.assertEqual(400, resp.status_code)
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     def test_register_app(self):
         app = self.register_app(website='http://foo')
@@ -253,10 +253,8 @@ Create, edit, delete, and repost posts<br>
             with self.subTest(scope=scope):
                 qs = self.authorize_query(app['client_id'], scope=scope)
                 resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-                # shouldn't redirect before login, that would be an open redirect
-                self.assertEqual(400, resp.status_code)
-                self.assertNotIn('Location', resp.headers)
-                self.assertEqual('invalid_scope', resp.json['error'])
+                # not to the client before login, that would be an open redirect
+                self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     def test_token_scope(self):
         for registered, requested, expected in (
@@ -439,14 +437,14 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
     def test_authorize_bad_client_id(self):
         resp = self.client.get(
             f"/oauth/authorize?{self.authorize_query('bogus')}", base_url=BASE_URL)
-        self.assertEqual(400, resp.status_code)
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     def test_authorize_bad_redirect_uri(self):
         app = self.register_app()
         qs = self.authorize_query(app['client_id'],
                                   redirect_uri='https://evil.example/cb')
         resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-        self.assertEqual(400, resp.status_code)
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     def test_authorize_existing_client_invalid_redirect_uri(self):
         client_id = oauth_server.encode_jwt({
@@ -456,7 +454,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         })
         qs = self.authorize_query(client_id, redirect_uri=SPOOFED_REDIRECT_URI)
         resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-        self.assertEqual(400, resp.status_code)
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     def test_token_json_body(self):
         app = self.register_app()

@@ -276,8 +276,22 @@ class ATProtoOAuthTest(TestCase):
                         'request_uri': 'urn:ietf:params:oauth:request_uri:nope'})
         resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
                                base_url='https://fed.brid.gy/')
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('invalid_request_uri', resp.json['error'])
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_request_uri_expired_during_login(self, _):
+        request_uri = self.par().json['request_uri']
+        memcache.pickle_memcache.delete(memcache.key(request_uri))
+
+        qs = urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri})
+        resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
+                               base_url='https://fed.brid.gy/')
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
+
+        resp = self.client.post('/oauth/atproto/authorize', data={'state': qs},
+                                base_url='https://fed.brid.gy/')
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -290,9 +304,7 @@ class ATProtoOAuthTest(TestCase):
         })
         resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
                                base_url='https://fed.brid.gy/')
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertNotIn('Location', resp.headers)
-        self.assertEqual('unsupported_response_type', resp.json['error'])
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -306,8 +318,7 @@ class ATProtoOAuthTest(TestCase):
         qs = urlencode({'client_id': CLIENT_ID, 'request_uri': 'other'})
         resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
                                base_url='https://fed.brid.gy/')
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('invalid_request_uri', resp.json['error'])
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -619,8 +630,7 @@ class ATProtoOAuthTest(TestCase):
             'code_challenge': create_s256_code_challenge(CODE_VERIFIER),
             'code_challenge_method': 'S256',
         }), base_url='https://fed.brid.gy/')
-        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('invalid_request', resp.json['error'])
+        self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))
@@ -957,16 +967,14 @@ app.example
 
                 resp = self.client.get(f'/oauth/atproto/authorize?{qs}',
                                        base_url='https://fed.brid.gy/')
-                self.assertEqual(400, resp.status_code)
-                self.assertEqual('invalid_request', resp.json['error'])
+                self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
                 resp = self.client.post('/oauth/atproto/authorize',
                                         base_url='https://fed.brid.gy/', data={
                     'state': qs,
                     'user_key': self.user.key.urlsafe().decode(),
                 })
-                self.assertEqual(400, resp.status_code)
-                self.assertEqual('invalid_request', resp.json['error'])
+                self.assert_redirected_home(resp, 'This login request expired or isn&#39;t valid. Go back to the app and try again.')
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))

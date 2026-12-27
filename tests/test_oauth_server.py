@@ -9,7 +9,6 @@ from unittest import skip
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from flask import get_flashed_messages
 from granary.bluesky import Bluesky
 from granary.mastodon import Mastodon
 from granary.micropub import Micropub
@@ -93,11 +92,6 @@ class ProxyTest(TestCase):
             ],
             'state': ['xyz'],
         }, parse_qs(urlparse(resp.headers['Location']).query))
-
-    def assert_redirected_home(self, resp, message):
-        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('/', resp.headers['Location'])
-        self.assertEqual([message], get_flashed_messages())
 
     def test_consent_requires_session_login(self):
         """Otherwise anyone could POST someone else's user_key and get a token."""

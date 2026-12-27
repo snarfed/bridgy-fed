@@ -21,6 +21,7 @@ from bs4 import MarkupResemblesLocatorWarning
 import cachetools
 from cryptography.hazmat.primitives.asymmetric import ec
 import dag_cbor.random
+from flask import get_flashed_messages
 from google.cloud import ndb
 from google.protobuf.timestamp_pb2 import Timestamp
 from granary import as1, as2
@@ -509,6 +510,13 @@ class TestCase(unittest.TestCase, testutil.Asserts):
         except LookupError as e:
             # the test probably popped this already
             logger.warning('', exc_info=e)
+
+    def assert_redirected_home(self, resp, message):
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('/', resp.headers['Location'])
+        # set because messages from earlier requests in the same test stay in the
+        # session until a page renders them
+        self.assertEqual({message}, set(get_flashed_messages()))
 
     def run(self, result=None):
         """Override to hide stdlib and virtualenv lines in tracebacks.
