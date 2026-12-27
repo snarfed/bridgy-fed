@@ -1103,6 +1103,15 @@ quoting
         self.assertEqual(["User npubinvalid on Nostr isn&#39;t signed up."],
                          get_flashed_messages())
 
+    def test_no_cache_logged_in(self):
+        resp = self.client.get('/docs')
+        self.assertEqual('public, max-age=3600', resp.headers['Cache-Control'])
+        self.assertEqual('Cookie', resp.headers['Vary'])
+
+        self.make_logged_in_bluesky_user()
+        resp = self.client.get('/docs')
+        self.assertEqual('no-store', resp.headers['Cache-Control'])
+
     def test_logout(self):
         self.make_logged_in_bluesky_user()
 
