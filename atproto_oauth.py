@@ -207,6 +207,10 @@ class ClientIdMetadataDocument(cimd.ClientIdMetadataDocument):
                     if redirect.scheme == 'https' and redir_origin != client_origin:
                         logger.warning(f"{client_id} native https redirect_uri {uri} doesn't match client_id origin")
                         raise cimd.InvalidClientMetadataDocumentError()
+                    elif (redirect.scheme == 'http'
+                            and redirect.hostname not in LOOPBACK_HOSTS):
+                        logger.warning(f'{client_id} native client has non-loopback http redirect_uri {uri}')
+                        raise cimd.InvalidClientMetadataDocumentError()
                 elif redirect.scheme != 'https':
                     logger.warning(f'{client_id} web client has non-https redirect_uri {uri}')
                     raise cimd.InvalidClientMetadataDocumentError()

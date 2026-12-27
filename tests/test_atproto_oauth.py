@@ -825,6 +825,27 @@ app.example
         resp = self.par()
         self.assertEqual(201, resp.status_code, resp.get_data(as_text=True))
 
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **CLIENT_METADATA,
+        'application_type': 'native',
+        'redirect_uris': ['http://app.example/callback'],
+    })))
+    def test_native_client_http_redirect_uri_rejected(self, _):
+        resp = self.par(redirect_uri='http://app.example/callback')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual('invalid_client_metadata_document', resp.json['error'])
+
+    @patch.object(util.session, 'get', return_value=requests_response(json_dumps({
+        **CLIENT_METADATA,
+        'application_type': 'native',
+        'redirect_uris': ['http://127.0.0.1:8080/callback', 'http://[::1]/callback'],
+    })))
+    def test_native_client_http_loopback_redirect_uri(self, _):
+        for uri in 'http://127.0.0.1:8080/callback', 'http://[::1]/callback':
+            with self.subTest(uri=uri):
+                resp = self.par(redirect_uri=uri)
+                self.assertEqual(201, resp.status_code, resp.get_data(as_text=True))
+
     #
     # confidential clients, https://atproto.com/specs/oauth#confidential-clients
     #
