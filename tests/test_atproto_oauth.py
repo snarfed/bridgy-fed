@@ -989,13 +989,14 @@ app.example
             sess['oauth-dropins.logins'] = [('BlueskyAuth', 'did:plc:bob')]
 
         request_uri = self.par().json['request_uri']
+        state = urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri})
         resp = self.client.post('/oauth/atproto/authorize',
                                 base_url='https://fed.brid.gy/', data={
-            'state': urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri}),
+            'state': state,
             'user_key': user.key.urlsafe().decode(),
         })
         self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('/', resp.headers['Location'])
+        self.assertEqual(f'/oauth/atproto/authorize?{state}', resp.headers['Location'])
         self.assertEqual(['did:plc:bob is already on the Atmosphere (Bluesky). Log in with an account from another network instead.'], get_flashed_messages())
 
     @patch.object(util.session, 'get',
@@ -1017,8 +1018,32 @@ app.example
         request_uri = self.par(login_hint='did:plc:someone-else').json['request_uri']
         resp = self.login(request_uri)
         self.assertEqual(302, resp.status_code)
-        self.assertEqual('/', resp.headers['Location'])
+        qs = urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri})
+        self.assertEqual(f'/oauth/atproto/authorize?{qs}', resp.headers['Location'])
         self.assertEqual(['This app asked you to log in as did:plc:someone-else.'], get_flashed_messages())
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    @patch.object(util.session, 'post', side_effect=[
+        requests_response('me=https://bob.com'),
+        requests_response('me=https://alice.com'),
+    ])
+    def test_account_not_set_up_then_another_account(self, *_):
+        request_uri = self.par().json['request_uri']
+        resp = self.login(request_uri, me='https://bob.com')
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        qs = urlencode({'client_id': CLIENT_ID, 'request_uri': request_uri})
+        self.assertEqual(f'/oauth/atproto/authorize?{qs}', resp.headers['Location'])
+
+        resp = self.client.get(resp.headers['Location'], base_url='https://fed.brid.gy/')
+        self.assertEqual(200, resp.status_code)
+        body = resp.get_data(as_text=True)
+        self.assertIn('Choose an account:', body)
+        self.assertIn('That account isn&#39;t set up on Bridgy Fed yet.', body)
+
+        resp = self.login(request_uri)
+        self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
+        self.assertIn('code', parse_qs(urlparse(resp.headers['Location']).query))
 
     @patch.object(util.session, 'get',
                   return_value=requests_response(json_dumps(CLIENT_METADATA)))

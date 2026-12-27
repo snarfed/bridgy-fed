@@ -457,9 +457,9 @@ class Proxy:
         """Finishes, or denies, the authorization request captured in ``state``.
 
         If :meth:`deny_reason` rejects ``grant_user``, flashes the reason and
-        redirects to the home page, which shows it, instead of back to the client.
-        Same if the request is expired or invalid and doesn't have a usable redirect
-        URI. Other errors go back to the client.
+        redirects back to the login page so that the user can choose another account.
+        If the request is expired or invalid and doesn't have a usable redirect URI,
+        flashes that and redirects to the home page. Other errors go back to the client.
 
         Args:
           grant_user (models.User): the resolved Bridgy Fed user, or None to deny
@@ -475,7 +475,7 @@ class Proxy:
             grant = cls.SERVER.get_authorization_grant(req)
             if grant_user and (reason := cls.deny_reason(grant_user, req.payload.data)):
                 flash(reason)
-                return redirect('/')
+                return redirect(f'{cls.AUTHORIZE_PATH}?{state}')
 
             resp = cls.SERVER.create_authorization_response(
                 request=req, grant_user=grant_user, grant=grant)
@@ -606,6 +606,6 @@ class Proxy:
         if (not (user_key := pages.login_to_user_key(auth_entity))
                 or not (grant_user := user_key.get())):
             flash("That account isn't set up on Bridgy Fed yet.")
-            return redirect('/')
+            return redirect(f'{self.AUTHORIZE_PATH}?{state}')
 
         return self.grant_or_deny(grant_user, state)

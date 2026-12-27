@@ -27,6 +27,7 @@ from requests_oauth2client import (
     OAuth2Client,
     TokenSerializer,
 )
+from webutil.flask_util import get_flashed_messages
 import webutil.models
 from webutil.util import json_dumps
 
@@ -73,15 +74,21 @@ class ProxyTest(TestCase):
         self.client_id = resp.json['client_id']
         self.client_secret = resp.json['client_secret']
 
+        self.state = urlencode({
+            'response_type': 'code',
+            'client_id': self.client_id,
+            'redirect_uri': REDIRECT_URI,
+            'state': 'xyz',
+        })
         return self.client.post('/oauth/authorize', base_url=BASE_URL, data={
-            'state': urlencode({
-                'response_type': 'code',
-                'client_id': self.client_id,
-                'redirect_uri': REDIRECT_URI,
-                'state': 'xyz',
-            }),
+            'state': self.state,
             **data,
         })
+
+    def assert_redirected_to_chooser(self, resp, message):
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual(f'/oauth/authorize?{self.state}', resp.headers['Location'])
+        self.assertEqual([message], get_flashed_messages())
 
     def assert_denied(self, resp):
         self.assertEqual(303, resp.status_code, resp.get_data(as_text=True))
@@ -113,7 +120,7 @@ class ProxyTest(TestCase):
                              is_donor=False)
         self.log_in(me='https://bob.com')
         resp = self.consent(user_key=bob.key.urlsafe().decode())
-        self.assert_redirected_home(resp, 'Logging into apps requires Bridgy Plus.')
+        self.assert_redirected_to_chooser(resp, 'Logging into apps requires Bridgy Plus.')
 
     @skip  # TODO: remove for Login with Bridgy launch
     def test_donor_allowed(self):
@@ -131,7 +138,7 @@ class ProxyTest(TestCase):
 
         self.log_in()
         resp = self.consent(user_key=self.user.key.urlsafe().decode())
-        self.assert_redirected_home(resp, "alice.com isn&#39;t bridged to the fediverse yet.")
+        self.assert_redirected_to_chooser(resp, "alice.com isn&#39;t bridged to the fediverse yet.")
 
     def test_same_protocol_user_denied(self):
         """Fediverse users can't use our fediverse API, and so on."""
@@ -147,7 +154,7 @@ class ProxyTest(TestCase):
             sess['oauth-dropins.logins'] = [('MastodonAuth', '@alice@mas.to')]
 
         resp = self.consent(user_key=user.key.urlsafe().decode())
-        self.assert_redirected_home(resp, '@alice@mas.to is already on the fediverse. Log in with an account from another network instead.')
+        self.assert_redirected_to_chooser(resp, '@alice@mas.to is already on the fediverse. Log in with an account from another network instead.')
 
     #
     # JwtAuthorizationCodeGrant: the code is a self-contained JWT
