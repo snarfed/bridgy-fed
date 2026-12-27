@@ -7,7 +7,7 @@ import re
 import time
 
 import arroba.server
-from flask import request
+from flask import request, session
 from google.cloud import ndb
 from google.cloud.ndb import tasklets
 from google.cloud.ndb.key import Key
@@ -121,23 +121,28 @@ def load_user(proto, id):
     """
     assert id
 
-    if id in PROTOCOL_DOMAINS:
-        error(f'{proto} user {id} not found', status=404)
+    msg = f'{proto} user {id} not found'
+    if id not in PROTOCOL_DOMAINS:
+        try:
+            user = models.load_user(id, proto=PROTOCOLS[proto], create=False)
+            if user.enabled_protocols:
+                assert not user.use_instead
+                return user
+        except (AttributeError, RuntimeError, ValueError) as err:
+            msg = str(err)
 
-    try:
-        user = models.load_user(id, proto=PROTOCOLS[proto], create=False)
-    except (AttributeError, RuntimeError, ValueError) as err:
-        error(str(err), status=404)
-
-    if user.enabled_protocols:
-        assert not user.use_instead
-        return user
+    # we often flash a message and then redirect to a user page. our 404s don't show
+    # flashed messages, so send the user somewhere that does. (don't use
+    # get_flashed_messages here, it removes them from the session.)
+    if session.get('_flashes'):
+        logger.info(f'{msg}, redirecting to / to show flashed messages')
+        raise Found(location='/')
 
     # TODO: switch back to USER_NOT_FOUND_HTML
     # not easy via exception/abort because this uses Werkzeug's built in
     # NotFound exception subclass, and we'd need to make it implement
     # get_body to return arbitrary HTML.
-    error(f'{proto} user {id} not found', status=404)
+    error(msg, status=404)
 
 
 def no_paging(fn):

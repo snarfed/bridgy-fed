@@ -368,6 +368,22 @@ class PagesTest(TestCase):
         got = self.client.get('/web/bar.com')
         self.assert_equals(404, got.status_code)
 
+    def test_user_not_found_flashed_message(self):
+        # flashes a message
+        self.client.post('/settings/enable', data={'key': 'bad'})
+
+        for path in '/web/bar.com', '/web/bar.com/following', '/web/fa.brid.gy':
+            with self.subTest(path=path):
+                got = self.client.get(path)
+                self.assert_equals(302, got.status_code)
+                self.assert_equals('/', got.headers['Location'])
+
+        got = self.client.get('/')
+        self.assertIn('Login failed, please try again', got.get_data(as_text=True))
+
+        got = self.client.get('/web/bar.com')
+        self.assert_equals(404, got.status_code)
+
     def test_user_opted_out(self):
         self.user.obj.our_as1 = {'summary': '#nobridge'}
         self.user.obj.put()
