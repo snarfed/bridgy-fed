@@ -5,6 +5,7 @@ TODO: move most or all of this to webutil?
 from datetime import datetime, timedelta, timezone
 from enum import auto, Enum
 import functools
+import hashlib
 import inspect
 import logging
 import os
@@ -116,13 +117,13 @@ def global_cache_timeout_policy(key):
 
 
 def key(key):
-    """Preprocesses a memcache key. Right now just truncates it to 250 chars.
+    """Preprocesses a memcache key.
+
+    Replaces whitespace with underscores. If the key is over memcached's limit of 250
+    bytes, truncates it and appends a hash of the whole key.
 
     https://pymemcache.readthedocs.io/en/latest/apidoc/pymemcache.client.base.html
     https://github.com/memcached/memcached/wiki/Commands#standard-protocol
-
-    TODO: truncate to 250 *UTF-8* chars, to handle Unicode chars in URLs. Related:
-    pymemcache Client's allow_unicode_keys constructor kwarg.
 
     Args:
       key (str)
@@ -131,7 +132,13 @@ def key(key):
       bytes:
     """
     assert isinstance(key, str), repr(key)
-    return WHITESPACE_RE.sub('_', key).encode()[:KEY_MAX_LEN]
+    key = WHITESPACE_RE.sub('_', key).encode()
+
+    if len(key) > KEY_MAX_LEN:
+        suffix = b'-' + hashlib.sha256(key).hexdigest().encode()
+        key = key[:KEY_MAX_LEN - len(suffix)] + suffix
+
+    return key
 
 
 def memoize_key(fn, *args, _version=MEMOIZE_VERSION, **kwargs):

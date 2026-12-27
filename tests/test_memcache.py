@@ -281,15 +281,26 @@ class MemcacheTest(TestCase):
         with self.assertRaises(AssertionError):
             evict_memoize(not_memoized, 5)
 
-    @patch('memcache.KEY_MAX_LEN', new=10)
     def test_key(self):
         for input, expected in (
                 ('foo', b'foo'),
-                ('foo-bar-baz', b'foo-bar-ba'),
                 ('foo bar123', b'foo_bar123'),
                 ('☃.net', b'\xe2\x98\x83.net'),
+                ('x' * 250, b'x' * 250),
         ):
-            self.assertEqual(expected, memcache.key(input))
+            with self.subTest(input=input):
+                self.assertEqual(expected, memcache.key(input))
+
+    def test_key_too_long(self):
+        prefix = 'x' * 250
+        foo = memcache.key(prefix + 'foo')
+        self.assertEqual(250, len(foo))
+        self.assertTrue(foo.startswith(b'x' * 185 + b'-'), foo)
+        self.assertEqual(foo, memcache.key(prefix + 'foo'))
+        self.assertNotEqual(foo, memcache.key(prefix + 'bar'))
+
+        # 3 bytes per character
+        self.assertEqual(250, len(memcache.key('☃' * 100)))
 
     def test_evict(self):
         key = Fake(id='fake:foo').put()
