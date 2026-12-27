@@ -3,15 +3,23 @@ import re
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from arroba.permissions import allows, Blob, Repo
+from arroba.util import Action
 import jwt
 from oauth_dropins import indieauth
+from oauth_dropins.bluesky import BlueskyAuth
 from oauth_dropins.mastodon import MastodonApp, MastodonAuth
+import requests
+from requests_oauth2client import DPoPKey, DPoPToken, TokenSerializer
 from webutil import util
 from webutil.testutil import requests_response
 from webutil.util import json_dumps
 
 from . import testutil
+from .test_atproto import DID_DOC
 from activitypub import ActivityPub
+import atproto
+from atproto import ATProto
 import common
 import config
 import mastodon_oauth
@@ -358,6 +366,37 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         self.assertIn('alice.com', body)
         self.assertIn('placeholder="example.com"', body)
 
+    def test_authorize_atproto_login_scopes(self):
+        """Logins that can't write, eg from /login, need to redo OAuth."""
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        user = self.make_user('did:plc:user', cls=ATProto,
+                              enabled_protocols=['activitypub'])
+        with self.client.session_transaction(base_url=BASE_URL) as sess:
+            sess['oauth-dropins.logins'] = [('BlueskyAuth', 'did:plc:user')]
+
+        qs = self.authorize_query(self.register_app()['client_id'])
+        reuse = f'<input name="user_key" type="hidden" value="{user.key.urlsafe().decode()}">'
+        redo = '<input name="handle" type="hidden" value="han.dull.fa.brid.gy">'
+
+        for scope, expected, unexpected in (
+            ('atproto', redo, reuse),
+            (None, redo, reuse),
+            ('atproto repo:app.bsky.feed.post', redo, reuse),
+            (atproto.OAUTH_WRITE_SCOPE, reuse, redo),
+            ('atproto transition:generic', reuse, redo),
+        ):
+            with self.subTest(scope=scope):
+                token = DPoPToken(access_token='towkin', scope=scope,
+                                  _dpop_key=DPoPKey.generate())
+                BlueskyAuth(id='did:plc:user', user_json='{"handle": "han.dull.fa.brid.gy"}',
+                            dpop_token=TokenSerializer().dumps(token)).put()
+
+                resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
+                self.assertEqual(200, resp.status_code)
+                body = resp.get_data(as_text=True)
+                self.assertIn(expected, body)
+                self.assertNotIn(unexpected, body)
+
     def test_authorize_hides_same_protocol_logins(self):
         user = self.make_user('https://mas.to/users/alice', cls=ActivityPub)
         MastodonAuth(id='@alice@mas.to', access_token_str='towkin',
@@ -599,6 +638,55 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         self.assertTrue(location.startswith('https://alice.com/auth?'), location)
         self.assertEqual(['profile create update delete media'],
                          parse_qs(urlparse(location).query)['scope'])
+
+    @patch.object(requests.Session, 'request', return_value=requests_response({
+        'request_uri': 'urn:my-request',
+        'expires_in': 60,
+    }, status=201))
+    @patch.object(requests.Session, 'get', side_effect=[
+        requests_response({'authorization_servers': ['https://auth.example']}),
+        requests_response({
+            'issuer': 'https://auth.example',
+            'authorization_endpoint': 'https://auth.example/authorize',
+            'token_endpoint': 'https://auth.example/token',
+            'pushed_authorization_request_endpoint': 'https://auth.example/par',
+        }),
+    ])
+    @patch('arroba.did.resolve', return_value=DID_DOC)
+    @patch('arroba.did.resolve_handle', return_value='did:plc:user')
+    def test_atproto_start_requests_write_scopes(self, _, __, ___, mock_request):
+        resp = self.client.post('/oauth/authorize/atproto/start', data={
+            'handle': 'han.dull',
+            'state': 'xyz',
+        }, base_url=BASE_URL)
+        self.assertEqual(302, resp.status_code, resp.get_data(as_text=True))
+
+        scopes = mock_request.call_args.kwargs['data']['scope'].split()
+        self.assertIn('atproto', scopes)
+
+        # auth servers reject scopes that aren't in the client metadata
+        with self.request_context:
+            declared = atproto.oauth_client_metadata()['scope'].split()
+        self.assertLessEqual(set(scopes), set(declared))
+
+        create, update, delete = Action.CREATE, Action.UPDATE, Action.DELETE
+        for collection, actions in (
+                ('app.bsky.feed.post', (create, update, delete)),
+                ('app.bsky.feed.like', (create, delete)),
+                ('app.bsky.feed.repost', (create, delete)),
+                ('app.bsky.graph.follow', (create, delete)),
+                ('app.bsky.graph.block', (create, delete)),
+                ('gy.brid.record', (create, update, delete)),
+        ):
+            for action in actions:
+                with self.subTest(collection=collection, action=action):
+                    self.assertTrue(allows(scopes, Repo((collection,), (action,))))
+
+        for type in 'audio/mpeg', 'image/jpeg', 'video/mp4':
+            with self.subTest(type=type):
+                self.assertTrue(allows(scopes, Blob((type,))))
+
+        self.assertFalse(allows(scopes, Repo(('app.bsky.actor.profile',), (update,))))
 
     def test_proxy_start_routes_registered(self):
         for path in (

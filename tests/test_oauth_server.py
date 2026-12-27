@@ -32,6 +32,7 @@ from webutil.util import json_dumps
 
 import activitypub
 from activitypub import ActivityPub
+import atproto
 from atproto import ATProto
 import common
 import config
@@ -298,6 +299,7 @@ class ProxyTest(TestCase):
             'client_id': 'https://web.brid.gy/oauth/bluesky/client-metadata.json',
             'client_name': 'Bridgy Fed',
             'client_uri': 'https://web.brid.gy/',
+            'scope': atproto.OAUTH_WRITE_SCOPE,
             'redirect_uris': [
                 'https://web.brid.gy/oauth/bluesky/finish',
                 'https://web.brid.gy/oauth/authorize/atproto/finish',

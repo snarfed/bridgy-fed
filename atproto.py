@@ -111,6 +111,20 @@ COLLECTION_TO_TYPE = {
 # https://docs.bsky.app/blog/incoming-migration
 MAIN_PDS_DOMAINS = ('bsky.app', 'bsky.network', 'bsky.social')
 
+# everything that mastodon_api writes to ATProto users' PDSes
+# https://atproto.com/specs/permission
+OAUTH_WRITE_SCOPE = ' '.join((
+    'atproto',
+    'repo:app.bsky.feed.like?action=create&action=delete',
+    'repo:app.bsky.feed.post',
+    'repo:app.bsky.feed.repost?action=create&action=delete',
+    'repo:app.bsky.graph.block?action=create&action=delete',
+    'repo:app.bsky.graph.follow?action=create&action=delete',
+    # mastodon_api.WRAPPER_NSID
+    'repo:gy.brid.record',
+    'blob:*/*',
+))
+
 DNS_GCP_PROJECT = 'brid-gy'
 DNS_ZONE = 'brid-gy'
 DNS_TTL = 10800  # seconds
@@ -173,6 +187,8 @@ def oauth_client_metadata():
                                       primary_domain_only=True),
         'client_name': 'Bridgy Fed',
         'client_uri': domains.host_url(primary_domain_only=True),
+        # all scopes that any of our logins request. web login only requests atproto
+        'scope': OAUTH_WRITE_SCOPE,
         'redirect_uris': [
             # web UI login on fed.brid.gy
             domains.host_url('/oauth/bluesky/finish',

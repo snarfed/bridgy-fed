@@ -10,6 +10,7 @@ Login prompt for our OAuth servers. Vars:
    redirect_host (str, optional): domain of the redirect_uri
    redirect_scheme (str, optional): scheme of the redirect_uri, if it's not web
    existing_logins (sequence of User)
+   need_reauthorize (sequence of ndb.Key): ATProto users in existing_logins who need to redo OAuth
    state (str)
    permissions (sequence of str; English descriptions of the client's requested scopes
    hide (sequence of str): login button names to leave out, eg 'bluesky'
@@ -42,9 +43,13 @@ Login prompt for our OAuth servers. Vars:
 
 {% for user in existing_logins %}
 <div class="row big account-chooser">
-  <form method="post" action="{{ authorize_path }}" style="display: inline">
+  <form method="post" action="{{ authorize_path }}{% if user.key in need_reauthorize %}/atproto/start{% endif %}" style="display: inline">
     <input name="state" type="hidden" value="{{ state }}">
-    <input name="user_key" type="hidden" value="{{ user.key.urlsafe().decode() }}">
+    {% if user.key in need_reauthorize %}
+      <input name="handle" type="hidden" value="{{ user.handle }}">
+    {% else %}
+      <input name="user_key" type="hidden" value="{{ user.key.urlsafe().decode() }}">
+    {% endif %}
     <button type="submit" class="btn-link">{{ user.html_link(pictures=True) }}</button>
   </form>
 </div>

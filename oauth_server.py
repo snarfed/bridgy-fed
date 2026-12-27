@@ -13,6 +13,7 @@ import secrets
 import time
 from urllib.parse import parse_qsl, urldefrag, urljoin, urlparse
 
+from arroba import permissions
 from authlib.common.urls import is_valid_url
 from authlib.integrations import flask_oauth2
 from authlib.integrations.flask_oauth2 import AuthorizationServer
@@ -553,10 +554,22 @@ class Proxy:
             return redirect('/')
 
         # only offer accounts that are bridged. deny_reason checks the rest
-        keys = [key for l in pages.get_logins()
-                if (key := pages.login_to_user_key(l))]
+        auths = pages.get_logins()
+        keys = [key for l in auths if (key := pages.login_to_user_key(l))]
         logins = [l for l in ndb.get_multi(keys)
                   if l and not isinstance(l, cls.PROTO) and l.is_enabled(cls.PROTO)]
+
+        # ATProto logins that can't write, eg from /login, need to redo OAuth.
+        # compare permissions, not strings, since eg transition:generic is enough
+        needed = [perm for scope in atproto.OAUTH_WRITE_SCOPE.split()
+                  for perm in permissions.parse(scope)]
+        need_reauthorize = []
+        for auth in auths:
+            if isinstance(auth, BlueskyAuth) and auth.dpop_token:
+                granted = (auth.scope() or '').split()
+                if not all(permissions.allows(granted, perm) for perm in needed):
+                    logger.info(f'{auth.key.id()} needs to redo OAuth, only has scope {granted}')
+                    need_reauthorize.append(pages.login_to_user_key(auth))
 
         client = grant.client
         client_id = client.get_client_id()
@@ -589,6 +602,7 @@ class Proxy:
             state=request.query_string.decode(),
             permissions=cls.describe_scopes(grant.request.scope),
             existing_logins=logins,
+            need_reauthorize=need_reauthorize,
             authorize_path=cls.AUTHORIZE_PATH,
             hide=cls.HIDE_LOGINS)
 

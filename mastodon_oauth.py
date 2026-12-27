@@ -429,6 +429,7 @@ app.add_url_rule(
 
 class ProxyAtprotoStart(FlashErrors, oauth_dropins.bluesky.OAuthStart):
     ON_ERROR_REDIRECT_TO = '/'
+    SCOPE = atproto.OAUTH_WRITE_SCOPE
 
     @property
     def CLIENT_METADATA(self):

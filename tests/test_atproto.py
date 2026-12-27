@@ -5750,7 +5750,7 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
                 'https://fed.brid.gy/oauth/authorize/atproto/finish',
             ],
             'response_types': ['code'],
-            'scope': 'atproto',
+            'scope': atproto.OAUTH_WRITE_SCOPE,
             'token_endpoint_auth_method': 'none',
         }, resp.json)
 
