@@ -532,8 +532,22 @@ class Proxy:
             # done anything would be an open redirect
             # https://datatracker.ietf.org/doc/html/rfc9700#section-4.11.2
             if isinstance(err, InvalidClientError):
-                # many Mastodon apps cache their client id and never re-register
-                flash("Bridgy Fed doesn't recognize this app's registration. Clear the app's data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.")
+                # many Mastodon apps cache their client id and never re-register.
+                # name and domain are unverified, so only use them as text here
+                name = 'this app'
+                try:
+                    payload = jwt.decode(request.args.get('client_id'),
+                                         options={'verify_signature': False})
+                    name = payload.get('client_name') or name
+                except jwt.InvalidTokenError:
+                    pass
+
+                domain = 'the app'
+                redirect_uri = request.args.get('redirect_uri', '')
+                if util.is_web(redirect_uri) and valid_redirect_uri(redirect_uri):
+                    domain = urlparse(redirect_uri).hostname
+
+                flash(f"Bridgy Fed doesn't recognize {name}'s registration. Clear {domain}'s data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.")
             else:
                 flash("This login request expired or isn't valid. Go back to the app and try again.")
             return redirect('/')

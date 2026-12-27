@@ -443,7 +443,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
     def test_authorize_bad_client_id(self):
         resp = self.client.get(
             f"/oauth/authorize?{self.authorize_query('bogus')}", base_url=BASE_URL)
-        self.assert_redirected_home(resp, 'Bridgy Fed doesn&#39;t recognize this app&#39;s registration. Clear the app&#39;s data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.')
+        self.assert_redirected_home(resp, 'Bridgy Fed doesn&#39;t recognize this app&#39;s registration. Clear app.example&#39;s data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.')
 
     def test_authorize_bad_redirect_uri(self):
         app = self.register_app()
@@ -460,7 +460,7 @@ You'll then be sent to <strong><a href="https://other.example/">other.example</a
         })
         qs = self.authorize_query(client_id, redirect_uri=SPOOFED_REDIRECT_URI)
         resp = self.client.get(f'/oauth/authorize?{qs}', base_url=BASE_URL)
-        self.assert_redirected_home(resp, 'Bridgy Fed doesn&#39;t recognize this app&#39;s registration. Clear the app&#39;s data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.')
+        self.assert_redirected_home(resp, 'Bridgy Fed doesn&#39;t recognize My App&#39;s registration. Clear the app&#39;s data, eg its cookies and site data in your browser, and then try again. This may log you out of other accounts in the app.')
 
     def test_token_json_body(self):
         app = self.register_app()
