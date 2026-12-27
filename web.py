@@ -21,6 +21,7 @@ from webutil import flask_util, util
 from webutil.appengine_config import tasks_client
 from webutil import appengine_info
 from webutil.flask_util import (
+    canonicalize_request_domain,
     cloud_tasks_only,
     error,
     flash,
@@ -825,6 +826,7 @@ class Web(User, Protocol):
 
 
 @app.get('/web-site')
+@canonicalize_request_domain(PRIMARY_DOMAIN)
 @flask_util.headers(CACHE_CONTROL)
 @disable_if_read_only
 def enter_web_site():

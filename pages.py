@@ -836,6 +836,7 @@ def notifications(protocol, id):
 
 
 @app.get(f'/user-page')
+@canonicalize_request_domain(PRIMARY_DOMAIN)
 @flask_util.headers(CACHE_CONTROL)
 def find_user_page_form():
     return render('find_user_page.html')

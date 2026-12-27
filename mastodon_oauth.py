@@ -25,7 +25,12 @@ import oauth_dropins.bluesky
 import oauth_dropins.mastodon
 import oauth_dropins.pixelfed
 from webutil import models
-from webutil.flask_util import error, FlashErrors, get_required_param
+from webutil.flask_util import (
+    canonicalize_request_domain,
+    error,
+    FlashErrors,
+    get_required_param,
+)
 
 from activitypub import ActivityPub
 import atproto
@@ -356,6 +361,7 @@ def create_app():
     }
 
 
+@canonicalize_request_domain(domains.PRIMARY_DOMAIN)
 def authorize():
     """Serves the login form.
 

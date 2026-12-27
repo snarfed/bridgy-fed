@@ -19,7 +19,7 @@ import oauth_server
 from web import Web
 from .testutil import TestCase
 
-BASE_URL = 'https://web.brid.gy/'
+BASE_URL = 'https://fed.brid.gy/'
 # browsers go to evil.example, urllib parses the host as good.example
 SPOOFED_REDIRECT_URI = r'https://evil.example\@good.example/cb'
 
@@ -214,9 +214,9 @@ class MastodonOAuthTest(TestCase):
                                base_url=BASE_URL)
         self.assertEqual(200, resp.status_code)
         self.assertEqual(BASE_URL, resp.json['issuer'])
-        self.assertEqual('https://web.brid.gy/oauth/authorize',
+        self.assertEqual('https://fed.brid.gy/oauth/authorize',
                          resp.json['authorization_endpoint'])
-        self.assertEqual('https://web.brid.gy/oauth/token',
+        self.assertEqual('https://fed.brid.gy/oauth/token',
                          resp.json['token_endpoint'])
         self.assertEqual(list(mastodon_oauth.SCOPES), resp.json['scopes_supported'])
 
