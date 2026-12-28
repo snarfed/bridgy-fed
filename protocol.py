@@ -2822,6 +2822,10 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
         if type(from_user) == type(blockee):
             fail(f'{blockee.html_link()} is on {from_user.PHRASE}! Try blocking them there.')
 
+        # allow_opt_out above means load_user doesn't map bridged accounts to originals
+        if blockee and blockee.key.id() == from_user.get_copy(type(blockee)):
+            fail("You can't block yourself!")
+
         # may not be a user, see if it's a list
         if not blockee:
             if not cls or cls == Protocol:
