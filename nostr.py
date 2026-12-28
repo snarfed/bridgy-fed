@@ -680,18 +680,11 @@ class Nostr(User, Protocol):
                 return False
 
         if obj.type in STORE_AS1_TYPES:
-            @ndb.transactional()
-            def add_copy():
-                # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly
-                # it is, ndb seems to use cache inside txes even though it shouldn't
-                # https://github.com/googleapis/python-ndb/issues/751
-                # https://github.com/googleapis/python-ndb/issues/888 ?
-                o = obj.key.get(read_consistency=ndb.STRONG) or obj
+            def set_copy(o):
                 o.remove_copies_on(to_cls)
                 o.add('copies', Target(uri='nostr:' + id, protocol=to_cls.LABEL))
-                o.put()
 
-            add_copy()
+            obj.update(set_copy)
 
         return True
 

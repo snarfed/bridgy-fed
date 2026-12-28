@@ -622,18 +622,13 @@ def _handle_standard_site_document(event):
                         received_at=event.time, delay=DELETE_TASK_DELAY)
 
     # link the bsky post to this doc
-    @ndb.transactional()
-    def add_doc_copy():
-        if not (post := ATProto.load(post_uri)):
-            logger.warning(f'bskyPostRef {post_uri} not found!')
-            return
+    if not (post := ATProto.load(post_uri)):
+        logger.warning(f'bskyPostRef {post_uri} not found!')
+        return
 
-        doc_uri = f'at://{event.repo}/{event.path}'
-        logger.warning(f'Adding doc copy {doc_uri} to bskyPostRef {post_uri}')
-        post.add('copies', Target(protocol='atproto', uri=doc_uri))
-        post.put()
-
-    add_doc_copy()
+    doc_uri = f'at://{event.repo}/{event.path}'
+    logger.warning(f'Adding doc copy {doc_uri} to bskyPostRef {post_uri}')
+    post.update(lambda o: o.add('copies', Target(protocol='atproto', uri=doc_uri)))
 
 
 def _encode_bytes_cids(val):

@@ -4393,7 +4393,7 @@ class ProtocolReceiveTest(TestCase):
             [Target(protocol='other', uri='other:o:fa:fake:repost')],
             Object.get_by_id('fake:repost', use_cache=False).copies)
 
-    def test_deliver_keeps_copies_added_while_finding_targets(self):
+    def test_deliver_keeps_changes_made_while_finding_targets(self):
         self.store_object(id='other:post', source_protocol='other', our_as1={
             'id': 'other:post',
             'objectType': 'note',
@@ -4404,9 +4404,10 @@ class ProtocolReceiveTest(TestCase):
         orig_targets = Fake.targets
 
         def targets(*args, crud_obj=None, **kwargs):
-            # another request's send stores a copy
+            # other requests store a copy and an edit
             stored = crud_obj.key.get(use_cache=False, use_global_cache=False)
             stored.copies = [copy]
+            stored.our_as1 = {**stored.our_as1, 'content': 'edited'}
             stored.put(use_cache=False)
             return orig_targets(*args, crud_obj=crud_obj, **kwargs)
 
@@ -4421,6 +4422,7 @@ class ProtocolReceiveTest(TestCase):
 
         reply = Object.get_by_id('fake:reply', use_cache=False)
         self.assertEqual([self.bob.key], reply.notify)
+        self.assertEqual('edited', reply.our_as1['content'])
         self.assertEqual(
             [copy, Target(protocol='other', uri='other:o:fa:fake:reply')],
             reply.copies)

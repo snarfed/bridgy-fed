@@ -378,12 +378,10 @@ class Farcaster(User, Protocol):
             hash = msg.hash if len(msgs) == 1 else None
             copy_uri = granary.farcaster.uri(msg.data.fid, hash=hash)
 
-            @ndb.transactional()
-            def add_copy():
-                o = obj.key.get(read_consistency=ndb.STRONG) or obj
+            def set_copy(o):
                 o.remove_copies_on(to_cls)
                 o.add('copies', Target(uri=copy_uri, protocol=to_cls.LABEL))
-                o.put()
-            add_copy()
+
+            obj.update(set_copy)
 
         return True

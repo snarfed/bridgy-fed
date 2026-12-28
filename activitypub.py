@@ -945,16 +945,12 @@ class ActivityPub(User, Protocol):
 
         logger.info(f"Adding {from_user_id} to {user.key.id()} 's alsoKnownAs")
 
-        @ndb.transactional()
-        def add_alias():
-            profile = user.obj_key.get()
+        def add_alias(profile):
             if not profile.extra_as1:
                 profile.extra_as1 = {}
             util.add(profile.extra_as1.setdefault('alsoKnownAs', []), from_user_id)
-            profile.put()
-            return profile
 
-        user.obj = add_alias()
+        user.obj = user.obj.update(add_alias)
         memcache.evict(user.obj_key)
 
     @classmethod

@@ -1335,6 +1335,22 @@ class UserTest(TestCase):
         self.assertFalse(Web(id='ap.brid.gy').is_enabled(ActivityPub))
         self.assertFalse(Web(id='bsky.brid.gy').is_enabled(ATProto))
 
+    def test_update_keeps_other_writers_changes(self):
+        user = self.make_user('fake:user', cls=Fake)
+
+        # another request enables a protocol after we've loaded the user
+        other = user.key.get(use_cache=False, use_global_cache=False)
+        other.enabled_protocols = ['efake']
+        other.put(use_cache=False)
+
+        dm = DM(protocol='efake', type='welcome')
+        user.update(lambda u: u.add('sent_dms', dm))
+        self.assertEqual([dm], user.sent_dms)
+
+        stored = user.key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual([dm], stored.sent_dms)
+        self.assertEqual(['efake'], stored.enabled_protocols)
+
     def test_add_to_copies_updates_memcache(self):
         cache_key = memcache.memoize_key(
             models.get_original_user_key, 'other:x')
@@ -3646,6 +3662,44 @@ cast_add_body { text: "hi" }
         ]
         self.assertEqual('at://did:plc:foo/app.bsky.feed.post/123',
                          obj.get_copy(ATProto))
+
+    def test_update_keeps_other_writers_changes(self):
+        self.store_object(id='fake:post', source_protocol='fake',
+                          our_as1={'author': 'fake:alice', 'content': 'x'})
+        obj = Object.get_by_id('fake:post')
+
+        # another request changes the stored object after we've loaded it
+        new_as1 = {'author': 'fake:alice', 'content': 'y'}
+        foo = Target(uri='other:foo', protocol='other')
+        other = obj.key.get(use_cache=False, use_global_cache=False)
+        other.our_as1 = new_as1
+        other.copies = [foo]
+        other.put(use_cache=False)
+
+        bar = Target(uri='other:bar', protocol='other')
+        got = obj.update(lambda o: o.add('copies', bar))
+        self.assertEqual([foo, bar], got.copies)
+        self.assertEqual(new_as1, got.our_as1)
+
+        stored = obj.key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual([foo, bar], stored.copies)
+        self.assertEqual(new_as1, stored.our_as1)
+
+        # in memory object should only get our own change
+        self.assertEqual([bar], obj.copies)
+        self.assertEqual('x', obj.our_as1['content'])
+
+    def test_update_not_stored(self):
+        obj = Object(id='fake:post', source_protocol='fake',
+                     our_as1={'author': 'fake:alice', 'content': 'x'})
+        copy = Target(uri='other:post', protocol='other')
+
+        self.assertIs(obj, obj.update(lambda o: o.add('copies', copy)))
+        self.assertEqual([copy], obj.copies)
+
+        stored = obj.key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual([copy], stored.copies)
+        self.assertEqual({'author': 'fake:alice', 'content': 'x'}, stored.our_as1)
 
     def test_add_to_copies_updates_memcache(self):
         cache_key = memcache.memoize_key(

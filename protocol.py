@@ -2146,7 +2146,12 @@ class Protocol:
 
         # store object that targets() updated
         if crud_obj and crud_obj.dirty:
-            crud_obj.put_keep_copies()
+            def set_notify_and_feed(o):
+                for key in crud_obj.notify:
+                    o.add('notify', key)
+                o.feed = crud_obj.feed
+
+            crud_obj.update(set_notify_and_feed)
         elif obj.type in STORE_AS1_TYPES and obj.dirty:
             obj.put_keep_copies()
 

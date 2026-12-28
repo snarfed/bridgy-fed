@@ -341,8 +341,8 @@ def get_original_user_key(copy_id):
                 return orig
 
 
-class AddRemoveMixin:
-    """Mixin class that defines the :meth:`add` and :meth:`remove` methods.
+class BaseModel:
+    """Mixin class with common methods for :class:`User` and :class:`Object`.
 
     If a subclass of this mixin defines the ``GET_ORIGINAL_FN`` class-level
     attribute, its memoize cache will be cleared when :meth:`remove` is called with
@@ -355,6 +355,38 @@ class AddRemoveMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.lock = Lock()
+
+    @ndb.transactional()
+    def update(self, fn):
+        """Applies a change to this entity, both in memory and in the datastore.
+
+        Stores the current datastore entity with ``fn`` applied, not this one, so
+        that we don't overwrite other writers' changes. If there isn't one, stores
+        this one.
+
+        ``fn`` may run multiple times, including on the same entity, so it should be
+        idempotent and shouldn't have side effects, eg network requests or tasks.
+
+        Args:
+          fn (callable): takes a single entity arg, modifies it in place
+
+        Returns:
+          BaseModel: the stored entity. May have other writers' changes that this
+          one doesn't.
+        """
+        # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly it is,
+        # ndb seems to use cache inside txes even though it shouldn't
+        # https://github.com/googleapis/python-ndb/issues/751
+        # https://github.com/googleapis/python-ndb/issues/888 ?
+        stored = self.key.get(read_consistency=ndb.STRONG)
+        fn(self)
+        if stored:
+            fn(stored)
+        else:
+            stored = self
+
+        stored.put()
+        return stored
 
     def add(self, prop, val):
         """Adds a value to a multiply-valued property.
@@ -417,13 +449,13 @@ class AddRemoveMixin:
                 fn.cache.pop(fn.cache_key(uri), None)
 
 
-# WARNING: AddRemoveMixin *must* be before StringIdModel here so that its __init__
+# WARNING: BaseModel *must* be before StringIdModel here so that its __init__
 # gets called! Due to an (arguable) ndb.Model bug:
 # https://github.com/googleapis/python-ndb/issues/1025
-class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
+class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
     """Abstract base class for a Bridgy Fed user."""
     GET_ORIGINAL_FN = get_original_user_key
-    'used by AddRemoveMixin'
+    'used by BaseModel'
 
     obj_key = ndb.KeyProperty(kind='Object')  # user profile
     ''
@@ -1559,16 +1591,16 @@ class User(AddRemoveMixin, StringIdModel, metaclass=ProtocolUserMeta):
             return obj
 
 
-# WARNING: AddRemoveMixin *must* be before StringIdModel here so that its __init__
+# WARNING: BaseModel *must* be before StringIdModel here so that its __init__
 # gets called! Due to an (arguable) ndb.Model bug:
 # https://github.com/googleapis/python-ndb/issues/1025
-class Object(AddRemoveMixin, StringIdModel):
+class Object(BaseModel, StringIdModel):
     """An activity or other object, eg actor.
 
     Key name is the id, generally a URI. We synthesize ids if necessary.
     """
     GET_ORIGINAL_FN = get_original_object_key
-    'used by AddRemoveMixin'
+    'used by BaseModel'
 
     users = ndb.KeyProperty(repeated=True)
     'User(s) who created or otherwise own this object.'
