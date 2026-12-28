@@ -2074,6 +2074,20 @@ class Object(AddRemoveMixin, StringIdModel):
             obj.put()
         return obj
 
+    @ndb.transactional()
+    def put_keep_copies(self):
+        """Stores this object without losing the stored object's :attr:`copies`.
+
+        Other requests may have added copies since we loaded or created this object.
+        Ignores the stored object's copies if it's deleted, since they are too.
+        """
+        stored = self.key.get()
+        if stored and not stored.deleted:
+            for copy in stored.copies:
+                self.add('copies', copy)
+
+        self.put()
+
     def id_as(self, to_proto):
         """Returns this object's id in a different protocol.
 

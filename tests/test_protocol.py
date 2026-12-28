@@ -4348,6 +4348,83 @@ class ProtocolReceiveTest(TestCase):
             ('other:post:target', obj.as1),
         ], OtherFake.sent)
 
+    def test_repost_again_keeps_copies(self):
+        OtherFake.fetchable['other:post'] = {
+            'objectType': 'note',
+            'author': 'other:bob',
+        }
+        repost_as1 = {
+            'id': 'fake:repost',
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:user',
+            'object': 'other:post',
+        }
+        copy = Target(protocol='atproto',
+                      uri='at://did:plc:user/app.bsky.feed.repost/123')
+        self.store_object(id='fake:repost', source_protocol='fake',
+                          our_as1=repost_as1, copies=[copy])
+
+        self.assertEqual(('OK', 202), Fake.receive_as1(repost_as1))
+        self.assertEqual(
+            [copy, Target(protocol='other', uri='other:o:fa:fake:repost')],
+            Object.get_by_id('fake:repost', use_cache=False).copies)
+
+    def test_repost_again_after_undo_drops_copies(self):
+        OtherFake.fetchable['other:post'] = {
+            'objectType': 'note',
+            'author': 'other:bob',
+        }
+        repost_as1 = {
+            'id': 'fake:repost',
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:user',
+            'object': 'other:post',
+        }
+        self.store_object(id='fake:repost', source_protocol='fake',
+                          our_as1=repost_as1, deleted=True, copies=[
+                              Target(protocol='atproto',
+                                     uri='at://did:plc:user/app.bsky.feed.repost/123'),
+                          ])
+
+        self.assertEqual(('OK', 202), Fake.receive_as1(repost_as1))
+        self.assertEqual(
+            [Target(protocol='other', uri='other:o:fa:fake:repost')],
+            Object.get_by_id('fake:repost', use_cache=False).copies)
+
+    def test_deliver_keeps_copies_added_while_finding_targets(self):
+        self.store_object(id='other:post', source_protocol='other', our_as1={
+            'id': 'other:post',
+            'objectType': 'note',
+            'author': 'other:bob',
+        })
+        copy = Target(protocol='atproto',
+                      uri='at://did:plc:user/app.bsky.feed.post/123')
+        orig_targets = Fake.targets
+
+        def targets(*args, crud_obj=None, **kwargs):
+            # another request's send stores a copy
+            stored = crud_obj.key.get(use_cache=False, use_global_cache=False)
+            stored.copies = [copy]
+            stored.put(use_cache=False)
+            return orig_targets(*args, crud_obj=crud_obj, **kwargs)
+
+        with patch.object(Fake, 'targets', side_effect=targets):
+            self.assertEqual(('OK', 202), Fake.receive_as1({
+                'id': 'fake:reply',
+                'objectType': 'note',
+                'author': 'fake:user',
+                'inReplyTo': 'other:post',
+                'content': 'foo',
+            }))
+
+        reply = Object.get_by_id('fake:reply', use_cache=False)
+        self.assertEqual([self.bob.key], reply.notify)
+        self.assertEqual(
+            [copy, Target(protocol='other', uri='other:o:fa:fake:reply')],
+            reply.copies)
+
     def test_repost_loads_original_authors_profile(self):
         self.make_followers()
 

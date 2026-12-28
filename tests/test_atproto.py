@@ -12,6 +12,7 @@ from arroba.did import encode_did_key
 from arroba import firehose
 from arroba.repo import Repo, Write
 from arroba.storage import Action, DEACTIVATED, SUBSCRIBE_REPOS_NSID
+import arroba.memcache
 import arroba.util
 from dns.resolver import NXDOMAIN
 import google.cloud.dns.client
@@ -31,7 +32,7 @@ import lexrpc
 from markupsafe import Markup
 from multiformats import CID
 from oauth_dropins.bluesky import BlueskyAuth
-from webutil.appengine_config import tasks_client
+from webutil.appengine_config import ndb_client, tasks_client
 from webutil import flask_util
 from webutil.testutil import NOW, NOW_SECONDS, requests_response
 from webutil import util
@@ -3528,6 +3529,67 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
         }, repo.get_contents())
 
         mock_create_task.assert_called()  # atproto-commit
+
+    @patch.object(tasks_client, 'create_task')
+    def test_send_concurrent_doesnt_duplicate(self, _):
+        self.make_user_and_repo()
+        self.store_object(id='fake:post', source_protocol='fake', our_as1=NOTE_AS)
+
+        update = Object(id='fake:update', source_protocol='fake', our_as1={
+            'objectType': 'activity',
+            'verb': 'update',
+            'actor': 'fake:user',
+            'object': {**NOTE_AS, 'content': 'new stuff'},
+        })
+
+        def send_create():
+            with ndb_client.context(**common.NDB_CONTEXT_KWARGS):
+                obj = Object.get_by_id('fake:post')
+                self.assertTrue(ATProto.send(obj, 'https://bsky.brid.gy'))
+
+        # while the update is waiting for the repo's lease, the create finishes
+        orig_acquire = arroba.memcache.Lease.acquire
+        creates = [Thread(target=send_create)]
+
+        def acquire(lease):
+            if creates:
+                thread = creates.pop()
+                thread.start()
+                thread.join(timeout=30)
+            orig_acquire(lease)
+
+        with patch.object(arroba.memcache.Lease, 'acquire', acquire):
+            self.assertTrue(ATProto.send(update, 'https://bsky.brid.gy'))
+
+        contents = self.storage.load_repo('did:plc:user').get_contents()
+        self.assertEqual(['app.bsky.feed.post'], list(contents))
+        ((rkey, record),) = contents['app.bsky.feed.post'].items()
+        self.assertEqual('new stuff', record['text'])
+        self.assertEqual(
+            [Target(uri=f'at://did:plc:user/app.bsky.feed.post/{rkey}',
+                    protocol='atproto')],
+            Object.get_by_id('fake:post', use_cache=False).copies)
+
+    @patch.object(tasks_client, 'create_task')
+    def test_send_create_after_update_doesnt_revert(self, _):
+        self.make_user_and_repo()
+        self.store_object(id='fake:post', source_protocol='fake', our_as1=NOTE_AS)
+
+        for verb, content, expected in (
+                ('update', 'new stuff', True),
+                ('post', 'old stuff', False),
+        ):
+            obj = Object(id=f'fake:{verb}', source_protocol='fake', our_as1={
+                'objectType': 'activity',
+                'verb': verb,
+                'actor': 'fake:user',
+                'object': {**NOTE_AS, 'content': content},
+            })
+            self.assertEqual(expected, ATProto.send(obj, 'https://bsky.brid.gy'))
+
+        contents = self.storage.load_repo('did:plc:user').get_contents()
+        self.assertEqual(['new stuff'], [
+            record['text'] for record in contents['app.bsky.feed.post'].values()])
 
     @patch.object(tasks_client, 'create_task')
     def test_send_create_retries_as_update_on_conflict(self, mock_create_task):

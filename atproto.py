@@ -1036,118 +1036,123 @@ class ATProto(User, Protocol):
             assert recip.startswith('did:'), recip
             return send_chat(msg=records[0], from_repo=repo, to_did=recip)
 
-        # maps string collection to list of (DID, collection, rkey) tuples, in
-        # the order they were created
-        copies = defaultdict(list)
-        for copy in base_obj.get_copies(to_cls):
-            copy_did, collection, rkey = parse_at_uri(copy)
-            copies[collection].append((copy_did, collection, rkey))
+        # serialize commits per repo. constructing and writing the commits can take
+        # some time, so without serializing, we hit datastore contention, which makes
+        # us drop sequence numbers, since they're allocated before the commit
+        # transaction, and those delay hub from emitting commit events over the
+        # firehose while it waits for the skipped seqs, and sometimes those delays
+        # mean we drop events entirely. https://github.com/snarfed/arroba/issues/74
+        #
+        # also covers reading and writing copies, so that concurrent sends of the same
+        # object, eg a create and an update, don't both create records for it
+        with arroba.memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
+                                   retries=250):
+            # another send may have added copies since we loaded base_obj
+            stored_obj = base_obj.key.get(use_cache=False, use_global_cache=False)
 
-        writes = []
+            # maps string collection to list of (DID, collection, rkey) tuples, in
+            # the order they were created
+            copies = defaultdict(list)
+            for copy in (stored_obj or base_obj).get_copies(to_cls):
+                copy_did, collection, rkey = parse_at_uri(copy)
+                copies[collection].append((copy_did, collection, rkey))
 
-        # generate commit
-        if verb in ('delete', 'undo'):
-            writes = [Write(action=Action.DELETE, collection=collection, rkey=rkey)
-                      for coll_copies in copies.values()
-                      for _, collection, rkey in coll_copies]
+            writes = []
 
-        else:
-            # create or other verb. match each record to the existing copy in
-            # the same collection at the same index, if any
-            num_records = defaultdict(int)  # maps collection to count so far
-            for record in records:
-                type = record['$type']
-                lex_type = LEXICONS[type]['type']
-                assert lex_type == 'record', f"Can't store {type} object of type {lex_type}"
-                index = num_records[type]
-                num_records[type] += 1
-                copy = (copies[type][index] if index < len(copies[type])
-                        else None)
+            # generate commit
+            if verb in ('delete', 'undo'):
+                writes = [Write(action=Action.DELETE, collection=collection, rkey=rkey)
+                          for coll_copies in copies.values()
+                          for _, collection, rkey in coll_copies]
 
-                if verb == 'create' and copies[type]:
-                    logger.info(f'already has ATProto copies {copies[type]}, cowardly refusing to create again')
-                    continue
+            else:
+                # create or other verb. match each record to the existing copy in
+                # the same collection at the same index, if any
+                num_records = defaultdict(int)  # maps collection to count so far
+                for record in records:
+                    type = record['$type']
+                    lex_type = LEXICONS[type]['type']
+                    assert lex_type == 'record', f"Can't store {type} object of type {lex_type}"
+                    index = num_records[type]
+                    num_records[type] += 1
+                    copy = (copies[type][index] if index < len(copies[type])
+                            else None)
 
-                if verb == 'create' or not copy:
-                    action = Action.CREATE
-                    if not (rkey := generate_rkey(type)):
+                    if verb == 'post' and copies[type]:
+                        logger.info(f'already has ATProto copies {copies[type]}, cowardly refusing to create again')
                         continue
-                else:  # update
-                    action = Action.UPDATE
-                    copy_did, collection, rkey = copy
-                    assert collection == type
-                    if copy_did != did:
-                        logger.warning(f"Can't update {base_id} {type}, original {copy} is in a different repo")
-                        continue
 
-                writes.append(Write(action=action, collection=type,
-                                    rkey=rkey, record=record))
+                    if not copy:
+                        action = Action.CREATE
+                        if not (rkey := generate_rkey(type)):
+                            continue
+                    else:  # update
+                        action = Action.UPDATE
+                        copy_did, collection, rkey = copy
+                        assert collection == type
+                        if copy_did != did:
+                            logger.warning(f"Can't update {base_id} {type}, original {copy} is in a different repo")
+                            continue
 
-        if not writes:
-            logger.info('Nothing to do!')
-            return False
+                    writes.append(Write(action=action, collection=type,
+                                        rkey=rkey, record=record))
 
-        postprocess_writes(writes, from_user)
-        logger.info(f'Storing ATProto {writes}')
-        # each retry converts one CREATE to UPDATE, so at most len(writes) retries
-        for _ in range(len(writes) + 1):
-            try:
-                # serialize commits per repo. constructing and writing the commits
-                # can take some time, so without serializing, we hit datastore
-                # contention, which makes us drop sequence numbers, since they're
-                # allocated before the commit transaction, and those delay hub from
-                # emitting commit events over the firehose while it waits for the
-                # skipped seqs, and sometimes those delays mean we drop events
-                # entirely. https://github.com/snarfed/arroba/issues/74
-                with arroba.memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
-                                           retries=250):
+            if not writes:
+                logger.info('Nothing to do!')
+                return False
+
+            postprocess_writes(writes, from_user)
+            logger.info(f'Storing ATProto {writes}')
+            # each retry converts one CREATE to UPDATE, so at most len(writes) retries
+            for _ in range(len(writes) + 1):
+                try:
                     arroba.server.storage.commit(repo, writes)
-                break
+                    break
 
-            except ValueError as e:
-                # if a CREATE conflicts with an existing record, retry as UPDATE.
-                # (this exception and error message comes from arroba.mst.MST.add)
-                msg = str(e)
-                prefix = 'There is already a value at key: '
-                if not msg.startswith(prefix):
-                    # probably a DELETE but the record doesn't exist
-                    logger.warning(e)
-                    return False
+                except ValueError as e:
+                    # if a CREATE conflicts with an existing record, retry as UPDATE.
+                    # (this exception and error message comes from arroba.mst.MST.add)
+                    msg = str(e)
+                    prefix = 'There is already a value at key: '
+                    if not msg.startswith(prefix):
+                        # probably a DELETE but the record doesn't exist
+                        logger.warning(e)
+                        return False
 
-                path = msg.removeprefix(prefix)
-                for i, write in enumerate(writes):
-                    if (write.action == Action.CREATE
-                            and f'{write.collection}/{write.rkey}' == path):
-                        writes[i] = write._replace(action=Action.UPDATE)
-                        logger.info(f'Retrying with UPDATE for conflict at {path}')
-                        break
-                else:
-                    # ¯\_(ツ)_/¯
-                    logger.warning(e)
-                    return False
-        else:
-            assert False, f'unreachable: {len(writes) + 1} conflicts for {base_id}'
+                    path = msg.removeprefix(prefix)
+                    for i, write in enumerate(writes):
+                        if (write.action == Action.CREATE
+                                and f'{write.collection}/{write.rkey}' == path):
+                            writes[i] = write._replace(action=Action.UPDATE)
+                            logger.info(f'Retrying with UPDATE for conflict at {path}')
+                            break
+                    else:
+                        # ¯\_(ツ)_/¯
+                        logger.warning(e)
+                        return False
+            else:
+                assert False, f'unreachable: {len(writes) + 1} conflicts for {base_id}'
 
-        logger.info(f'  seq {repo.head.seq}')
+            logger.info(f'  seq {repo.head.seq}')
 
-        if verb not in ('delete', 'undo'):
-            @ndb.transactional()
-            def add_copies():
-                # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly
-                # it is, ndb seems to use cache inside txes even though it shouldn't
-                # https://github.com/googleapis/python-ndb/issues/751
-                # https://github.com/googleapis/python-ndb/issues/888 ?
-                stored_obj = base_obj.key.get(read_consistency=ndb.STRONG)
-                for write in writes:
-                    copy = Target(uri=at_uri(did, write.collection, write.rkey),
-                                  protocol=to_cls.LABEL)
-                    base_obj.add('copies', copy)
-                    if stored_obj:
-                        stored_obj.add('copies', copy)
+            if verb not in ('delete', 'undo'):
+                @ndb.transactional()
+                def add_copies():
+                    # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly
+                    # it is, ndb seems to use cache inside txes even though it shouldn't
+                    # https://github.com/googleapis/python-ndb/issues/751
+                    # https://github.com/googleapis/python-ndb/issues/888 ?
+                    stored_obj = base_obj.key.get(read_consistency=ndb.STRONG)
+                    for write in writes:
+                        copy = Target(uri=at_uri(did, write.collection, write.rkey),
+                                      protocol=to_cls.LABEL)
+                        base_obj.add('copies', copy)
+                        if stored_obj:
+                            stored_obj.add('copies', copy)
 
-                (stored_obj or base_obj).put()
+                    (stored_obj or base_obj).put()
 
-            add_copies()
+                add_copies()
 
         return True
 

@@ -1589,7 +1589,7 @@ class Protocol:
 
         # write Object to datastore
         if obj.type in STORE_AS1_TYPES:
-            obj.put()
+            obj.put_keep_copies()
 
         # store inner object
         # TODO: unify with big obj.type conditional below. would have to merge
@@ -2146,9 +2146,9 @@ class Protocol:
 
         # store object that targets() updated
         if crud_obj and crud_obj.dirty:
-            crud_obj.put()
+            crud_obj.put_keep_copies()
         elif obj.type in STORE_AS1_TYPES and obj.dirty:
-            obj.put()
+            obj.put_keep_copies()
 
         obj_params = ({'obj_id': obj.key.id()} if obj.type in STORE_AS1_TYPES
                       else obj.to_request())
