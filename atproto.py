@@ -1763,7 +1763,7 @@ def hydrate_record(obj, remote=None):
     """Hydrates an incoming ATProto record with data from related records.
 
     Updates ``obj`` in place, and also stores the changes to it, and to any other
-    affected :class:`models.Object`\\s, in the datastore.
+    affected :class:`models.Object`\\s, in the datastore, if they changed anything.
 
     * ``app.bsky.actor.profile``: resolves the profile's ``links`` and stores
       them in ``extra_as1``.
@@ -1833,16 +1833,18 @@ def hydrate_record(obj, remote=None):
             else:
                 o.extra_as1.pop(field, None)
 
-    # update in memory...
+    # update in memory
     if id == obj.key.id():
         set_fields(obj)
 
-    # ...and in the datastore
+    # ...and in the datastore, *if* we changed anything
     @ndb.transactional()
     def store():
-        stored = Object.get_or_insert(id)
+        stored = Object.get_by_id(id) or Object(id=id)
+        orig = dict(stored.extra_as1 or {})
         set_fields(stored)
-        stored.put()
+        if stored.extra_as1 != orig:
+            stored.put()
 
     store()
 

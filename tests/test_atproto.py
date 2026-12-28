@@ -655,6 +655,70 @@ class ATProtoTest(TestCase):
                          obj.key.get().extra_as1)
         self.assertEqual('https://example.com/post', obj.as1['url'])
 
+    def test_hydrate_record_nothing_to_store(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+
+        obj = Object(id='at://did:plc:user/app.bsky.actor.profile/self',
+                     bsky=ACTOR_PROFILE_BSKY)
+        hydrate_record(obj, remote=False)
+        self.assertIsNone(obj.key.get())
+
+    def test_hydrate_record_unchanged_doesnt_store(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        id = 'at://did:plc:user/app.bsky.actor.profile/self'
+        profile = self.store_object(id=id, bsky=ACTOR_PROFILE_BSKY, extra_as1={
+            'monetization': 'http://wal/let',
+        })
+        updated = profile.key.get(use_cache=False).updated
+
+        wallet = Object(
+            id='at://did:plc:user/community.lexicon.payments.webMonetization/self',
+            bsky={
+                '$type': 'community.lexicon.payments.webMonetization',
+                'address': 'http://wal/let',
+            })
+        hydrate_record(wallet, remote=False)
+        self.assertEqual(updated, profile.key.get(use_cache=False).updated)
+
+    def test_hydrate_record_unchanged_updates_obj_in_memory(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        self.store_object(id='at://did:plc:user/site.standard.publication/p', bsky={
+            '$type': 'site.standard.publication',
+            'url': 'https://example.com',
+        })
+
+        id = 'at://did:plc:user/site.standard.document/d'
+        doc = {
+            '$type': 'site.standard.document',
+            'site': 'at://did:plc:user/site.standard.publication/p',
+            'title': 'My Article',
+        }
+        self.store_object(id=id, bsky=doc, extra_as1={'url': 'https://example.com'})
+
+        # new Object, not the stored one, eg from ATProto.load(local=False)
+        obj = Object(id=id, bsky=doc)
+        hydrate_record(obj, remote=False)
+        self.assertEqual({'url': 'https://example.com'}, obj.extra_as1)
+
+    def test_hydrate_record_changed_obj_in_context_cache(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        self.store_object(id='at://did:plc:user/site.standard.publication/p', bsky={
+            '$type': 'site.standard.publication',
+            'url': 'https://new.example.com',
+        })
+        self.store_object(
+            id='at://did:plc:user/site.standard.document/d',
+            bsky={
+                '$type': 'site.standard.document',
+                'site': 'at://did:plc:user/site.standard.publication/p',
+                'title': 'My Article',
+            }, extra_as1={'url': 'https://old.example.com'})
+
+        obj = Object.get_by_id('at://did:plc:user/site.standard.document/d')
+        hydrate_record(obj, remote=False)
+        self.assertEqual({'url': 'https://new.example.com'},
+                         obj.key.get(use_cache=False).extra_as1)
+
     @patch.object(util.session, 'get', side_effect=[
         requests_response({
             'uri': 'at://did:plc:user/app.bsky.actor.profile/self',
