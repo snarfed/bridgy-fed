@@ -5343,8 +5343,9 @@ class ProtocolReceiveTest(TestCase):
 
         # profile object
         self.assertEqual(profile_id, profile.as1['id'])
+        updated_as1 = {**profile.as1, 'updated': NOW.isoformat()}
         self.assert_object(profile_id,
-            our_as1=profile.as1,
+            our_as1=updated_as1,
             users=[eve.key],
             copies=[Target(protocol='other', uri='other:o:bsky:at://did:plc:eve/app.bsky.actor.profile/self')],
             source_protocol='atproto',
@@ -5355,7 +5356,7 @@ class ProtocolReceiveTest(TestCase):
             'verb': 'update',
             'id': 'at://did:plc:eve/app.bsky.actor.profile/self#bridgy-fed-update-2022-01-02T03:04:05+00:00',
             'actor': 'did:plc:eve',
-            'object': profile.as1,
+            'object': updated_as1,
         })], OtherFake.sent)
 
     def test_update_nostr_profile(self):

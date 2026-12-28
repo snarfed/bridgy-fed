@@ -1,6 +1,7 @@
 """Unit tests for models.py."""
 from datetime import timedelta
 import itertools
+from threading import Barrier, local, Thread
 import time
 from unittest.mock import patch
 
@@ -26,7 +27,7 @@ from granary.tests.test_bluesky import ACTOR_AS, ACTOR_PROFILE_BSKY
 import granary.nostr
 from granary.nostr import KIND_NOTE, KIND_PROFILE
 from markupsafe import Markup
-from webutil.appengine_config import tasks_client
+from webutil.appengine_config import ndb_client, tasks_client
 from webutil.testutil import NOW, requests_response
 from webutil import util
 from werkzeug.exceptions import BadRequest, Forbidden, Gone, NotFound
@@ -1810,6 +1811,30 @@ class ObjectTest(TestCase):
         obj = Object.get_or_create('fake:profile:alice', authed_as='fake:alice',
                                    our_as1={'x': 'z'})
         self.assertEqual({'id': 'fake:profile:alice', 'x': 'z'}, obj.as1)
+
+    def test_get_or_create_stale_cached_object_keeps_copies(self):
+        orig_as1 = {'id': 'fake:post', 'author': 'fake:alice', 'content': 'x'}
+        self.store_object(id='fake:post', source_protocol='fake', our_as1=orig_as1)
+        obj = Object.get_by_id('fake:post')
+
+        # another request adds a copy after we've cached the object
+        copy = Target(uri='other:post', protocol='other')
+        other = obj.key.get(use_cache=False, use_global_cache=False)
+        other.copies = [copy]
+        other.put(use_cache=False)
+
+        new_as1 = {**orig_as1, 'content': 'y'}
+        got = Object.get_or_create('fake:post', authed_as='fake:alice',
+                                   our_as1=new_as1)
+        self.assertFalse(got.new)
+        self.assertTrue(got.changed)
+
+        stored = obj.key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual(new_as1, stored.our_as1)
+        self.assertEqual([copy], stored.copies)
+
+        # our own later reads should see the change too
+        self.assertEqual(new_as1, Object.get_by_id('fake:post').our_as1)
 
     def test_get_or_create_authed_as_different_protocol(self):
         obj = Object(id='https://si.te/x', source_protocol='activitypub',
@@ -4017,6 +4042,31 @@ class FollowerTest(TestCase):
                                           status='inactive')
         got = follower.key.get()
         self.assertEqual('inactive', got.status)
+
+    def test_get_or_create_concurrent(self):
+        # make both threads run their queries before either one stores
+        queried = Barrier(2, timeout=5)
+        waited = local()
+        orig_put = Follower._pre_put_hook
+
+        def wait_then_put(follower):
+            if not hasattr(waited, 'done'):  # only wait once if the tx retries
+                waited.done = True
+                queried.wait()
+            orig_put(follower)
+
+        def create():
+            with ndb_client.context(**common.NDB_CONTEXT_KWARGS):
+                Follower.get_or_create(from_=self.user.key, to=self.other_user.key)
+
+        with patch.object(Follower, '_pre_put_hook', wait_then_put):
+            threads = [Thread(target=create) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+        self.assertEqual(1, Follower.query().count())
 
     def test_get_or_create_dormant_over_active_ignored(self):
         Follower.get_or_create(from_=self.user, to=self.other_user)

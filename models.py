@@ -2015,6 +2015,7 @@ class Object(AddRemoveMixin, StringIdModel):
         return obj
 
     @classmethod
+    @ndb.transactional()
     def get_or_create(cls, id, authed_as=None, **props):
         """Returns an :class:`Object` with the given property values.
 
@@ -2022,9 +2023,8 @@ class Object(AddRemoveMixin, StringIdModel):
         first. Only populates non-False/empty property values in props into the
         object. Also populates the :attr:`new` and :attr:`changed` properties.
 
-        Not transactional because transactions don't read or write memcache. :/
-        Fortunately we don't really depend on atomicity for much, last writer wins
-        is usually fine.
+        Transactional so that we don't overwrite other writers' changes, eg to
+        :attr:`copies`. Always reads from the datastore, not ndb's caches.
 
         Args:
           authed_as (str): optional; if provided, and a matching :class:`Object`
@@ -2775,12 +2775,11 @@ class Follower(ndb.Model):
         logger.debug(f'Wrote {self.key}')
 
     @classmethod
+    @ndb.transactional()
     def get_or_create(cls, *, from_, to, **kwargs):
         """Returns a Follower with the given ``from_`` and ``to`` users.
 
-        Not transactional because transactions don't read or write memcache. :/
-        Fortunately we don't really depend on atomicity for much, last writer wins
-        is usually fine.
+        Transactional so that concurrent calls don't create duplicates.
 
         If a matching :class:`Follower` doesn't exist in the datastore, creates
         it first.

@@ -1216,6 +1216,8 @@ def webmention_task():
                 field = ('actor' if obj.our_as1.get('objectType') == 'activity'
                          else 'author')
                 obj.our_as1[field] = user.web_url()
+            # Web.receive checks the stored object's owner
+            obj.put()
 
     # always default to handling web objects. we might have fetched them before for a
     # link preview, or something else, so if the Object already exists, that doesn't
