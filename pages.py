@@ -467,7 +467,7 @@ def disable(user=None):
         return redirect('/settings')
 
     enabled = list(user.enabled_protocols)
-    for proto in user.enabled_protocols:
+    for proto in enabled:
         user.delete(PROTOCOLS[proto])
         user.disable_protocol(PROTOCOLS[proto])
 

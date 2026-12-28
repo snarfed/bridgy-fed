@@ -1568,6 +1568,19 @@ quoting
                          get_flashed_messages())
         self.assertEqual([], user.key.get().enabled_protocols)
 
+    def test_disable_multiple_protocols(self):
+        user, _ = self.make_logged_in_bluesky_user(enabled_protocols=['efake', 'other'])
+
+        resp = self.client.post('/settings/disable', data={
+            'key': user.key.urlsafe().decode(),
+        })
+        self.assertEqual(302, resp.status_code)
+        self.assertEqual('/settings', resp.headers['Location'])
+        self.assertEqual(
+            ['Disabled bridging ab.c to efake-phrase,other-phrase.'],
+            get_flashed_messages())
+        self.assertEqual([], user.key.get().enabled_protocols)
+
     def test_disable_not_logged_in(self):
         user, _ = self.make_logged_in_mastodon_user(enabled_protocols=['efake'])
 
