@@ -430,6 +430,9 @@ class ATProto(User, Protocol):
             'social.grain.gallery',
             'social.grain.gallery.item',
             'social.grain.photo',
+            # repos can have multiple publications, so they're not user profiles.
+            # we just store them, in STORE_RECORD_TYPES
+            'site.standard.publication',
         })
     'Which incoming record lexicons we should accept from the firehose.'
     SUPPORTED_RECORD_TYPES_BETA_USERS = frozenset([])
@@ -437,6 +440,7 @@ class ATProto(User, Protocol):
     STORE_RECORD_TYPES = frozenset([
         'app.bsky.actor.link',
         'community.lexicon.payments.webMonetization',
+        'site.standard.publication',
     ])
     ''
     SUPPORTS_DMS = True

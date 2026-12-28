@@ -1282,6 +1282,44 @@ class ATProtoFirehoseHandleTest(ATProtoTestCase):
         self.assertEqual({'monetization': 'http://wal/let',}, profile.extra_as1)
         self.assertEqual('http://wal/let', profile.as1['monetization'])
 
+    def test_just_store_standard_site_publications(self, mock_create_task):
+        profile = Object(id='at://did:plc:user/app.bsky.actor.profile/self',
+                         bsky=ACTOR_PROFILE_BSKY)
+        profile.put()
+
+        # repos can have multiple publications
+        blog = {
+            '$type': 'site.standard.publication',
+            'url': 'https://blog.example.com',
+            'name': 'Blog',
+        }
+        news = {
+            '$type': 'site.standard.publication',
+            'url': 'https://news.example.com',
+            'name': 'News',
+        }
+        updated = {**blog, 'name': 'New Blog'}
+        for action, rkey, record in (
+                ('create', 'blog', blog),
+                ('create', 'news', news),
+                ('update', 'blog', updated),
+        ):
+            events.put(Event(repo='did:plc:user', action=action, seq=789,
+                             path=f'site.standard.publication/{rkey}',
+                             record=record, time='1900-02-04'))
+
+        handle(limit=3)
+
+        self.assert_object('at://did:plc:user/site.standard.publication/blog',
+                           bsky=updated, source_protocol='atproto')
+        self.assert_object('at://did:plc:user/site.standard.publication/news',
+                           bsky=news, source_protocol='atproto')
+        mock_create_task.assert_not_called()
+
+        profile = profile.key.get()
+        self.assertEqual(ACTOR_PROFILE_BSKY, profile.bsky)
+        self.assertIsNone(profile.extra_as1)
+
     def test_standard_site_document_with_bskyPostRef_deletes_bridged_post(self, mock_create_task):
         post_uri = 'at://did:plc:user/app.bsky.feed.post/abc123'
         post_key = Object(id=post_uri, bsky=POST_BSKY).put()

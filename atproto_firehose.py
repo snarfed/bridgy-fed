@@ -72,7 +72,6 @@ DELETE_COLLECTIONS = (
     'app.bsky.feed.post',
     'community.lexicon.calendar.event',
     'site.standard.document',
-    'site.standard.publication',
 )
 
 Event = namedtuple('Event',
