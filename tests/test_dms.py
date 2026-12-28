@@ -950,6 +950,27 @@ Hi! I'm a friendly bot that can help you bridge your account into the fediverse.
         self.assert_replied(OtherFake, alice, '?', "other:note doesn't look like a user or list on other-phrase")
         self.assertEqual([], OtherFake.sent)
 
+    def test_receive_block_self(self):
+        alice, _ = self.make_alice_bob()
+        alice.copies = [Target(uri='other:alice', protocol='other')]
+        alice.put()
+        OtherFake.fetchable = {'other:alice': {'displayName': 'Alice'}}
+
+        for arg in 'other:alice', 'other:handle:alice':
+            with self.subTest(arg=arg):
+                ExplicitFake.sent = []
+                id = f'efake:dm-{arg}'
+                obj = Object(our_as1={
+                    **DM_BASE,
+                    'id': id,
+                    'content': f'block {arg}',
+                })
+                self.assertEqual(('OK', 200), receive(from_user=alice, obj=obj))
+
+                self.assert_replied(OtherFake, alice, '?',
+                                    "You can't block yourself!", in_reply_to=id)
+                self.assertEqual([], OtherFake.sent)
+
     def test_receive_block_multiple_users(self):
         alice, bob = self.make_alice_bob()
         eve = self.make_user(id='other:eve', cls=OtherFake, obj_as1={'x': 'y'})
