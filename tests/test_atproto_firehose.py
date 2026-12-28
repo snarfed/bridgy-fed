@@ -2,6 +2,7 @@
 import copy
 from datetime import datetime, timedelta, timezone
 import socket
+from threading import Thread
 from unittest import skip
 from unittest.mock import patch
 
@@ -165,6 +166,25 @@ class ATProtoFirehoseSubscribeTest(ATProtoTestCase):
         FakeWebsocketClient.setup_receive(
             Event(repo=repo, action=action, path=path, seq=789, record=record))
         self.subscribe()
+        self.assertTrue(events.empty())
+
+    @patch('atproto_firehose.RECONNECT_DELAY', new=timedelta(0))
+    # SystemExit ends the thread
+    @patch('atproto_firehose.report_exception', side_effect=[None, SystemExit])
+    def test_subscriber(self, _):
+        FakeWebsocketClient.setup_receive(
+            Event(repo='did:plc:user', action='create', seq=789,
+                  path='app.bsky.feed.post/abc123', record=POST_BSKY))
+        # missing time
+        bad = ({'op': 1, 't': '#commit'}, {'repo': 'did:plc:user', 'seq': 123})
+        FakeWebsocketClient.to_receive = [bad, *FakeWebsocketClient.to_receive, bad]
+
+        thread = Thread(target=atproto_firehose.subscriber, daemon=True)
+        thread.start()
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+
+        self.assertEqual(789, events.get_nowait().seq)
         self.assertTrue(events.empty())
 
     def test_error_message(self):
@@ -907,6 +927,27 @@ class ATProtoFirehoseHandleTest(ATProtoTestCase):
                          bsky=reply, source_protocol='atproto',
                          authed_as='did:plc:user', received_at='1900-02-04')
         self.assertEqual(datetime(1900, 2, 4), atproto_firehose.last_enqueued_at)
+
+    # SystemExit ends the thread
+    @patch('atproto_firehose.report_exception', side_effect=[None, SystemExit])
+    def test_handler(self, _, mock_create_task):
+        good = Event(repo='did:plc:user', action='create', seq=789,
+                     path='app.bsky.feed.post/123', record=POST_BSKY,
+                     time='1900-02-04')
+        bad = good._replace(path='bad')
+        for event in bad, good, bad:
+            events.put(event)
+
+        thread = Thread(target=atproto_firehose.handler, daemon=True)
+        thread.start()
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+
+        self.assertTrue(events.empty())
+        self.assert_task(mock_create_task, 'receive',
+                         id='at://did:plc:user/app.bsky.feed.post/123',
+                         bsky=POST_BSKY, source_protocol='atproto',
+                         authed_as='did:plc:user', received_at='1900-02-04')
 
     def test_update_profile(self, mock_create_task):
         # https://github.com/snarfed/bridgy-fed/issues/2686

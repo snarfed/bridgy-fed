@@ -408,11 +408,16 @@ def subscribe():
 
 
 def handler():
-    """Wrapper around :func:`handle` that catches exceptions and restarts."""
+    """Wrapper around :func:`handle` that catches exceptions and restarts.
+
+    Disables ndb's in memory cache, since this context is long lived, so we'd read
+    stale entities from it.
+    """
     logger.info(f'started handle thread to store objects and enqueue receive tasks')
 
+    kwargs = {**NDB_CONTEXT_KWARGS, 'cache_policy': lambda key: False}
     while True:
-        with ndb_client.context(**NDB_CONTEXT_KWARGS):
+        with ndb_client.context(**kwargs):
             try:
                 handle()
                 # if we return cleanly, that means we hit the limit
