@@ -25,6 +25,7 @@ from flask import get_flashed_messages
 from google.cloud import ndb
 from google.protobuf.timestamp_pb2 import Timestamp
 from granary import as1, as2
+from granary.micropub import Micropub
 import granary.nostr
 from granary.tests.test_as1 import (
     ACTOR,
@@ -405,6 +406,7 @@ class TestCase(unittest.TestCase, testutil.Asserts):
         did.resolve_plc.cache.clear()
         did.resolve_web.cache.clear()
         ids.web_ap_base_domain.cache.clear()
+        Micropub.config.cache.clear()
         protocol.Protocol.for_id.cache.clear()
         protocol.Protocol.for_handle.cache.clear()
         User.count_followers.cache.clear()
