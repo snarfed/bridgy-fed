@@ -1158,6 +1158,19 @@ class UserTest(TestCase):
         self.user.obj.extra_as1 = {'movedTo': 'http://ot/her'}
         self.assertIsNone(self.user.status)
 
+    def test_status_migrated_out_overrides_private_nobot(self):
+        self.user.enabled_protocols = []
+        self.user.obj.extra_as1 = {'movedTo': 'http://ot/her'}
+
+        for our_as1, status in (
+                ({'to': [{'objectType': 'group', 'alias': '@unlisted'}]}, None),
+                ({'summary': '#nobot'}, None),
+                ({'summary': '#nobridge'}, 'nobridge'),
+        ):
+            with self.subTest(our_as1=our_as1):
+                self.user.obj.our_as1 = our_as1
+                self.assertEqual(status, self.user.status)
+
     def test_status_nobridge_overrides_enabled_protocols(self):
         self.assertIsNone(self.user.status)
 

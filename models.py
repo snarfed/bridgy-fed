@@ -949,11 +949,12 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
             if self.handle_pay_level_domain == OVER_LIMIT:
                 return 'over-handle-domain-limit'
 
-        # user has explicitly opted in. should go after spam filter (REQUIRES_*)
-        # checks, but before is_public and #nobot
+        # user has explicitly opted in, or had before ActivityPub.migrate_out. should
+        # go after spam filter (REQUIRES_*) checks, but before is_public and #nobot
         #
         # !!! WARNING: keep in sync with User.enable_protocol!
-        if self.enabled_protocols:
+        if (self.enabled_protocols
+                or (self.obj.extra_as1 and self.obj.extra_as1.get('movedTo'))):
             return None
 
         if not as1.is_public(obj_as1, unlisted=False):

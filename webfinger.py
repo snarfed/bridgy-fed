@@ -226,7 +226,10 @@ def load_user(addr, allow_opt_out=False):
         logger.info(e)
         error(f'No {proto.LABEL} user found for {handle}', status=404)
 
-    if (not user.is_enabled(activitypub.ActivityPub)
+    # keep serving bridged accounts that have migrated out
+    migrated_out = (user.obj and user.obj.extra_as1
+                    and user.obj.extra_as1.get('movedTo'))
+    if (not (user.is_enabled(activitypub.ActivityPub) or migrated_out)
             or (proto == Web and username not in (user.key.id(), user.username()))):
         error(f'No {proto.LABEL} user found for {handle}', status=404)
 

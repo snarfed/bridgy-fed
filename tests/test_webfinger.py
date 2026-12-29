@@ -389,6 +389,15 @@ class WebfingerTest(TestCase):
                     base_url=base_url)
                 self.assertEqual(404, got.status_code)
 
+    def test_migrated_out(self):
+        self.user.obj.update(extra_as1={'movedTo': 'http://in.st/to'})
+        self.user.update(enabled_protocols=[])
+
+        got = self.client.get('/.well-known/webfinger?resource=acct:user.com@user.com',
+                              headers={'Accept': 'application/json'})
+        self.assertEqual(200, got.status_code)
+        self.assertEqual('acct:user.com@user.com', got.json['subject'])
+
     def test_protocol_not_enabled(self):
         self.make_user('efake:user', cls=ExplicitFake)
         got = self.client.get(f'/.well-known/webfinger?resource=acct:efake:user@efake.brid.gy')

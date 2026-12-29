@@ -971,6 +971,9 @@ class ActivityPub(User, Protocol):
         * https://docs.joinmastodon.org/spec/activitypub/#Move
         * https://www.w3.org/TR/activitystreams-vocabulary/#dfn-move
 
+        Disables ``user`` bridging to ActivityPub. We still serve their bridged actor,
+        with ``movedTo``, so that other servers can verify and handle the ``Move``.
+
         Args:
           user (models.User)
           to_user_id (str)
@@ -1006,6 +1009,7 @@ class ActivityPub(User, Protocol):
             util.add(profile.extra_as1.setdefault('alsoKnownAs', []), to_user_id)
 
         user.obj.update(set_moved)
+        user.disable_protocol(cls)
 
         return ret
 
@@ -2020,7 +2024,10 @@ def actor(handle_or_id):
         except RuntimeError as err:
             error(str(err), status=401)
 
-    if user.status or not user.is_enabled(ActivityPub):
+    # keep serving bridged accounts that have migrated out, with movedTo
+    migrated_out = (user.obj and user.obj.extra_as1
+                    and user.obj.extra_as1.get('movedTo'))
+    if user.status or not (user.is_enabled(ActivityPub) or migrated_out):
         error(f'{proto.LABEL} user {handle_or_id} not found', status=404)
 
     if proto.LABEL == 'web' and request.path.startswith('/ap/'):

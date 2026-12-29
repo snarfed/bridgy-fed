@@ -764,6 +764,14 @@ class ActivityPubTest(TestCase):
         self.assertEqual(301, got.status_code)
         self.assertEqual('https://fed.brid.gy/user.com', got.headers['Location'])
 
+    def test_actor_migrated_out_then_opted_out(self, *_):
+        self.user.obj.update(our_as1={'objectType': 'person', 'summary': '#nobridge'},
+                             extra_as1={'movedTo': 'http://in.st/to'})
+        self.user.update(enabled_protocols=[])
+
+        got = self.client.get('/user.com', headers={'Accept': as2.CONTENT_TYPE})
+        self.assertEqual(404, got.status_code)
+
     def test_actor_opted_out(self, *_):
         self.user.obj.our_as1['summary'] = '#nobridge'
         self.user.obj.put()
@@ -3783,7 +3791,15 @@ class ActivityPubTest(TestCase):
             'alsoKnownAs': ['http://in.st/to'],
         }, obj.extra_as1)
         self.assertEqual('http://in.st/to', obj.as1['movedTo'])
-        self.assertIsNone(self.user.key.get().status)
+
+        user = self.user.key.get()
+        self.assertIsNone(user.status)
+        self.assertFalse(user.is_enabled(ActivityPub))
+
+        # we should still serve the old actor
+        resp = self.client.get('/user.com', headers={'Accept': as2.CONTENT_TYPE})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('http://in.st/to', resp.json['movedTo'])
 
     def test_migrate_out_keeps_other_changes_to_profile(self, _, mock_get, mock_post):
         mock_get.return_value = self.as2_resp({
