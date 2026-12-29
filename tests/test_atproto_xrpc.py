@@ -7,6 +7,7 @@ from arroba.repo import Repo
 import arroba.server
 from authlib.oauth2.rfc9449.validator import hash_access_token
 import dag_json
+from granary.micropub import Micropub
 from joserfc.jwk import ECKey
 from oauth_dropins import indieauth
 from oauth_dropins.mastodon import MastodonApp, MastodonAuth
@@ -485,6 +486,34 @@ class ATProtoXrpcTest(TestCase):
             },
         }, media_ids=['456'])
 
+    @patch.object(util.session, 'get', return_value=MEDIA_RESPONSE)
+    @patch.object(util.session, 'post', return_value=requests_response(STATUS))
+    def test_create_record_bridged_blob(self, mock_post, mock_get):
+        """Blobs that we bridged, not uploadBlob, shouldn't be uploaded or attached."""
+        blob = AtpRemoteBlob(id=MEDIA_URL, url=MEDIA_URL, cid=CID, size=9,
+                             mime_type='image/png', repos=[AtpRepo(id=DID).key])
+        blob.put()
+
+        self.assert_create_record(mock_post, {
+            '$type': 'app.bsky.feed.post',
+            'text': 'look',
+            'createdAt': NOW_STR,
+            'embed': {
+                '$type': 'app.bsky.embed.images',
+                'images': [{
+                    'alt': '',
+                    'image': {
+                        '$type': 'blob',
+                        'ref': {'$link': CID},
+                        'mimeType': 'image/png',
+                        'size': 9,
+                    },
+                }],
+            },
+        })
+        mock_get.assert_not_called()
+        mock_post.assert_called_once()
+
     @patch.object(util.session, 'post',
                   return_value=requests_response('oops', status=500))
     def test_create_record_native_error(self, mock_post):
@@ -499,26 +528,125 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual(record, repo.get_record('app.bsky.feed.post', 'abc'))
         mock_post.assert_called_once()
 
-    @patch.object(util.session, 'get')
-    @patch.object(util.session, 'post')
-    def test_create_record_web_user(self, mock_post, mock_get):
-        user = self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
-                              obj_mf2=MICROPUB_MF2,
-                              copies=[Target(protocol='atproto', uri=DID)])
+    def make_web_user(self, obj_mf2=MICROPUB_MF2):
         indieauth.IndieAuth(id='https://alice.com', user_json='{}',
                             access_token_str='towkin').put()
+        return self.make_user('alice.com', cls=Web, enabled_protocols=['atproto'],
+                              obj_mf2=obj_mf2,
+                              copies=[Target(protocol='atproto', uri=DID)])
 
+    @patch.object(util.session, 'get',
+                  return_value=requests_response({'visibility': ['public', 'private']}))
+    @patch.object(util.session, 'post', return_value=requests_response(
+        '', status=201, headers={'Location': 'https://alice.com/post'}))
+    def test_create_record_web_user(self, mock_post, mock_get):
         record = {
             '$type': 'app.bsky.feed.post',
             'text': 'hello world',
             'createdAt': NOW_STR,
         }
-        resp = self.create_record(record, user=user)
+        resp = self.create_record(record, user=self.make_web_user())
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
         repo = arroba.server.storage.load_repo(DID)
         self.assertEqual(record, repo.get_record('app.bsky.feed.post', 'abc'))
-        mock_get.assert_not_called()
+
+        mock_get.assert_called_once()
+        self.assertEqual(('https://alice.com/mp',), mock_get.call_args.args)
+
+        mock_post.assert_called_once()
+        self.assertEqual(('https://alice.com/mp',), mock_post.call_args.args)
+        kwargs = mock_post.call_args.kwargs
+        self.assertEqual('Bearer towkin', kwargs['headers']['Authorization'])
+        self.assertEqual({
+            'type': ['h-entry'],
+            'properties': {
+                'content': [f'at://{DID}/app.bsky.feed.post/abc'],
+                'visibility': ['private'],
+            },
+        }, kwargs['json'])
+
+    @patch.object(util.session, 'get')
+    @patch.object(util.session, 'post')
+    def test_create_record_web_user_media(self, mock_post, mock_get):
+        user = self.make_web_user()
+
+        for type, prop in ('image/png', 'photo'), ('video/mp4', 'video'):
+            with self.subTest(type=type):
+                Micropub.config.cache.clear()
+                url = f'https://alice.com/{prop}'
+                mock_get.side_effect = [
+                    requests_response({
+                        'media-endpoint': 'https://alice.com/media',
+                        'visibility': ['private'],
+                    }),
+                    requests_response(prop.encode(), content_type=type),
+                ]
+                mock_post.side_effect = [
+                    requests_response('', status=201, headers={'Location': url}),
+                    requests_response('', status=201,
+                                      headers={'Location': 'https://alice.com/post'}),
+                ]
+
+                resp = self.upload_blob(mime_type=type, user=user)
+                self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+
+                resp = self.xrpc_post('com.atproto.repo.createRecord', {
+                    'repo': DID,
+                    'collection': 'com.example.media',
+                    'rkey': prop,
+                    'record': {
+                        '$type': 'com.example.media',
+                        'media': resp.json['blob'],
+                    },
+                }, user=user)
+                self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual({
+                    'type': ['h-entry'],
+                    'properties': {
+                        'content': [f'at://{DID}/com.example.media/{prop}'],
+                        prop: [url],
+                        'visibility': ['private'],
+                    },
+                }, mock_post.call_args.kwargs['json'])
+
+    @patch.object(util.session, 'get')
+    @patch.object(util.session, 'post')
+    def test_create_record_web_user_cant_post_private(self, mock_post, mock_get):
+        no_micropub = {**MICROPUB_MF2, 'rel-urls': {}}
+        record = {
+            '$type': 'app.bsky.feed.post',
+            'text': 'hello world',
+            'createdAt': NOW_STR,
+        }
+
+        for mf2, config in (
+            (no_micropub, None),
+            (MICROPUB_MF2, requests_response({'visibility': ['public']})),
+            (MICROPUB_MF2, requests_response('', status=400)),
+            (MICROPUB_MF2, requests_response('', status=500)),
+        ):
+            with self.subTest(mf2=mf2, config=config):
+                Micropub.config.cache.clear()
+                mock_get.return_value = config
+                resp = self.create_record(record, user=self.make_web_user(obj_mf2=mf2))
+                self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+                repo = arroba.server.storage.load_repo(DID)
+                self.assertEqual(record, repo.get_record('app.bsky.feed.post', 'abc'))
+
         mock_post.assert_not_called()
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response({'visibility': ['private']}))
+    @patch.object(util.session, 'post',
+                  return_value=requests_response('oops', status=500))
+    def test_create_record_web_user_native_error(self, mock_post, _):
+        resp = self.create_record({
+            '$type': 'app.bsky.feed.post',
+            'text': 'hello world',
+            'createdAt': NOW_STR,
+        }, user=self.make_web_user())
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+        mock_post.assert_called_once()
 
     @patch.object(util.session, 'post', return_value=requests_response(STATUS))
     def test_put_record_new(self, mock_post):

@@ -6,18 +6,22 @@ methods, need to write to the user's native account, so we implement them here.
 
 https://github.com/snarfed/bridgy-fed/issues/1785
 """
+import logging
+
 from arroba.datastore_storage import AtpRemoteBlob, AtpRepo
 import arroba.server
 from arroba import permissions, xrpc_repo
 from authlib.integrations.flask_oauth2 import current_token
 from flask import request
-from granary import bluesky, mastodon, pixelfed
+from granary import bluesky
 from lexrpc.base import XrpcError
 from requests import RequestException
 from webutil import util
 
 from activitypub import ActivityPub
 import oauth_server
+
+logger = logging.getLogger(__name__)
 
 
 @arroba.server.server.method('com.atproto.repo.uploadBlob', override=True)
@@ -27,7 +31,7 @@ def upload_blob(input):
     Uploads the blob to the user's native account, eg Mastodon or a web user's
     Micropub media endpoint, then stores an :class:`AtpRemoteBlob` for it. Mastodon
     deletes media that isn't attached to a status within a day or so, so
-    :func:`create_record` attaches it to a self-DM.
+    :func:`create_native` attaches it to a self-DM.
     """
     mime_type = request.mimetype or 'application/octet-stream'
     did = arroba.server.authorize(None, [permissions.Blob((mime_type,))])
@@ -74,8 +78,8 @@ def upload_blob(input):
 def create_record(input):
     """Handler for ``com.atproto.repo.createRecord``.
 
-    Passes through to :func:`arroba.xrpc_repo.create_record`, then stores a
-    self-DM for the record with :func:`create_native`.
+    Passes through to :func:`arroba.xrpc_repo.create_record`, then stores the
+    record on the user's native account with :func:`create_native`.
     """
     # xrpc_repo.create_record does authn/authz and raises XrpcError if they fail
     ret = xrpc_repo.create_record(input)
@@ -87,9 +91,9 @@ def create_record(input):
 def put_record(input):
     """Handler for ``com.atproto.repo.putRecord``.
 
-    Passes through to :func:`arroba.xrpc_repo.put_record`, then stores a
-    self-DM for the record with :func:`create_native`, whether it's new or an
-    update.
+    Passes through to :func:`arroba.xrpc_repo.put_record`, then stores the
+    record on the user's native account with :func:`create_native`, whether it's new
+    or an update.
     """
     # xrpc_repo.put_record does authn/authz and raises XrpcError if they fail
     ret = xrpc_repo.put_record(input)
@@ -101,9 +105,9 @@ def put_record(input):
 def apply_writes(input):
     """Handler for ``com.atproto.repo.applyWrites``.
 
-    Passes through to :func:`arroba.xrpc_repo.apply_writes`, then stores a
-    self-DM for each created or updated record with :func:`create_native`.
-    Deletes are ignored.
+    Passes through to :func:`arroba.xrpc_repo.apply_writes`, then stores
+    each created or updated record on the user's native account with
+    :func:`create_native`. Deletes are ignored.
     """
     # xrpc_repo.apply_writes does authn/authz and raises XrpcError if they fail
     ret = xrpc_repo.apply_writes(input)
@@ -117,11 +121,13 @@ def apply_writes(input):
 
 
 def create_native(record, at_uri):
-    """Stores a record as a self-DM on the current user's native account.
+    """Stores a record privately on the current user's native account.
 
-    A self-DM is a ``direct`` status with no other recipients, with the record's
-    ``at://`` URI and any media it uses that was uploaded with
-    :func:`upload_blob`. Best effort; if a self-DM fails, we log it and move on.
+    For fediverse users, this is a self-DM, ie a ``direct`` status with no other
+    recipients. For web users, it's a private Micropub post, if their site supports
+    those. Either way, it has the record's ``at://`` URI and any media it uses that
+    was uploaded with :func:`upload_blob`. Best effort; if it fails, we log it and
+    move on.
 
     Must be called after the current request has been authenticated, eg by
     :func:`arroba.server.authorize`.
@@ -130,41 +136,42 @@ def create_native(record, at_uri):
       record (dict)
       at_uri (str)
     """
-    # TODO: support web/micropub
-    if not (token := current_token) or token.user_key.kind() != 'ActivityPub':
+    if not (token := current_token):
         return
 
-    did = token.did
-    source = oauth_server.granary_source_for(token.user_key)
-    if not isinstance(source, (mastodon.Mastodon, pixelfed.Pixelfed)):
+    if not (source := oauth_server.granary_source_for(token.user_key)):
         return
 
-    def blob_cids(val):
-        if isinstance(val, dict):
-            if val.get('$type') == 'blob':
-                yield bluesky.blob_cid(val)
-            else:
-                for v in val.values():
-                    yield from blob_cids(v)
-        elif isinstance(val, list):
-            for v in val:
-                yield from blob_cids(v)
-
-    # don't include any of the record's text! direct statuses get delivered to
-    # everyone they @-mention
-    data = {
-        'status': at_uri,
-        'visibility': 'direct',
+    # don't include any of the record's text! fediverse direct statuses get delivered
+    # to everyone they @-mention
+    note = {
+        'objectType': 'note',
+        'content': at_uri,
+        'to': [{'objectType': 'group', 'alias': '@private'}],
     }
 
-    # collect media_ids from blobs
-    if cids := list(blob_cids(record)):
-        blobs = AtpRemoteBlob.query(AtpRemoteBlob.cid.IN(cids),
-                                    AtpRemoteBlob.repos == AtpRepo(id=did).key)
-        data['media_ids'] = util.trim_nulls([blob.remote_id for blob in blobs])
+    # attach media so that the native server doesn't garbage collect it. we don't
+    # store it ourselves, getBlob redirects to the native server's copy
+    blobs = []
+    if cids := bluesky.blob_cids(record):
+        query = AtpRemoteBlob.query(AtpRemoteBlob.cid.IN(cids),
+                                    AtpRemoteBlob.repos == AtpRepo(id=token.did).key)
+        # blobs that we bridged, eg profile pictures, don't have remote_id
+        blobs = [blob for blob in query if blob.remote_id]
 
-    # post self-DM
+    for blob in blobs:
+        type = blob.mime_type.split('/')[0]
+        if type == 'image':
+            note.setdefault('image', []).append({'url': blob.url})
+        elif type in ('audio', 'video'):
+            note.setdefault('attachments', []).append({
+                'objectType': type,
+                'stream': {'url': blob.url},
+            })
+
     try:
-        source._post(mastodon.API_STATUSES, json=data)
+        source.create(note, media_ids={blob.url: blob.remote_id for blob in blobs})
+    except NotImplementedError as e:
+        logger.info(f"Can't store {at_uri} on {token.user_key.id()} : {e}")
     except RequestException as e:
         util.interpret_http_exception(e)
