@@ -339,6 +339,9 @@ class Web(User, Protocol):
     def verify(self):
         """Fetches site a couple ways to check for redirects and h-card.
 
+        If the webfinger fetch fails temporarily, keeps the existing
+        :attr:`has_redirects` and :attr:`redirects_error`.
+
         Returns:
           web.Web: self
         """
@@ -347,23 +350,31 @@ class Web(User, Protocol):
 
         # check webfinger redirect
         path = f'/.well-known/webfinger?resource=acct:{domain}@{domain}'
-        self.has_redirects = False
-        self.redirects_error = None
         try:
             url = urljoin(self.web_url(), path)
             resp = util.requests_get(url, gateway=False)
             domain_urls = ([f'https://{domain}/' for domain in DOMAINS]
                            + [domains.host_url()])
             expected = [urljoin(url, path) for url in domain_urls]
+            got = urllib.parse.unquote(resp.url or '')
+
+            err = HTTPError(response=resp)
+            if got not in expected and util.is_temporary_failure(err):
+                raise err
+
+            self.has_redirects = got in expected
             if resp.url:
-                got = urllib.parse.unquote(resp.url)
-                if got in expected:
-                    self.has_redirects = True
+                if self.has_redirects:
+                    self.redirects_error = None
                 else:
                     # check host-meta to see if they serve their own Webfinger
                     resp = util.requests_get(
                         urljoin(self.web_url(), '/.well-known/host-meta'),
                         gateway=False)
+                    err = HTTPError(response=resp)
+                    if util.is_temporary_failure(err):
+                        raise err
+
                     if (resp.status_code == 200
                             and util.content_type(resp) in HOST_META_CONTENT_TYPES
                             and domain_from_link(resp.url) not in DOMAINS):
@@ -377,8 +388,11 @@ class Web(User, Protocol):
                 if resp.url and resp.url != url:
                     lines[1:1] = ['  redirected to:', resp.url]
                 self.redirects_error = '\n'.join(lines)
-        except RequestException:
-            pass
+        except RequestException as e:
+            logger.info(f"Couldn't check {domain}'s webfinger", exc_info=True)
+            if not util.is_temporary_failure(e):
+                self.has_redirects = False
+                self.redirects_error = None
 
         # check home page
         if not getattr(self, 'existing', None) == False:  # ie this is a new user

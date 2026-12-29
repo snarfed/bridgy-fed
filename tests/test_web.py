@@ -3126,6 +3126,64 @@ class WebTest(TestCase):
 https://user.com/.well-known/webfinger?resource=acct:user.com@user.com
   returned HTTP 200""")
 
+    def test_verify_temporary_failure(self, mock_get, _):
+        """Should keep the existing values."""
+        url = 'https://user.com/.well-known/webfinger?resource=acct:user.com@user.com'
+
+        for resp in (
+            requests.ConnectionError('nope'),
+            requests_response(status=503, url=url),
+            requests_response(status=429, url=url),
+        ):
+            for has_redirects, redirects_error in (
+                (True, None),
+                (False, web.OWNS_WEBFINGER),
+            ):
+                with self.subTest(resp=resp, has_redirects=has_redirects):
+                    self.user.has_redirects = has_redirects
+                    self.user.redirects_error = redirects_error
+                    self.user.put()
+
+                    mock_get.side_effect = [resp, requests_response('')]
+                    self.user.verify()
+
+                    for got in self.user, self.user.key.get(use_cache=False):
+                        self.assertEqual(has_redirects, got.has_redirects)
+                        self.assertEqual(redirects_error, got.redirects_error)
+
+    def test_verify_host_meta_temporary_failure(self, mock_get, _):
+        """Webfinger doesn't redirect to us, but we don't know if it's their own."""
+        for resp in requests.ConnectionError('nope'), requests_response(status=503):
+            with self.subTest(resp=resp):
+                self.user.has_redirects = True
+                self.user.redirects_error = web.OWNS_WEBFINGER
+                self.user.put()
+
+                mock_get.side_effect = [
+                    requests_response(status=404,
+                                      url='https://user.com/.well-known/webfinger'),
+                    resp,                   # host-meta
+                    requests_response(''),  # home page
+                ]
+                self.user.verify()
+
+                self.assertFalse(self.user.has_redirects)
+                self.assertEqual(web.OWNS_WEBFINGER, self.user.redirects_error)
+
+    def test_verify_permanent_failure(self, mock_get, _):
+        self.user.has_redirects = True
+        self.user.redirects_error = 'foo'
+        self.user.put()
+
+        mock_get.side_effect = [
+            requests.TooManyRedirects(response=requests_response(status=302)),
+            requests_response(''),  # home page
+        ]
+        self.user.verify()
+
+        self.assertFalse(self.user.has_redirects)
+        self.assertIsNone(self.user.redirects_error)
+
     def test_verify_redirect_strips_query_params(self, mock_get, _):
         half_redir = requests_response(
             status=302, redirected_url='http://localhost/.well-known/webfinger')

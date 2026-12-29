@@ -346,10 +346,13 @@ class ActivityPub(User, Protocol):
         3. if a profile URL is a top-level URL (ie home page), check that it serves
            this AP user, and if so, set verified_domain
 
+        If a fetch fails temporarily, keeps the existing value.
+
         https://www.w3.org/community/reports/socialcg/CG-FINAL-apwf-20240608/#reverse-discovery
         https://correct.webfinger-canary.fietkau.software/#developers
         """
         # these determine self.handle
+        orig_webfinger_addr = self.webfinger_addr
         self.obj = obj
         self.webfinger_addr = None
 
@@ -359,9 +362,11 @@ class ActivityPub(User, Protocol):
             try:
                 if subject := webfinger.fetch(self.handle).get('subject'):
                     profile = webfinger.fetch(subject.removeprefix('acct:'))
-            except (OSError, ValueError):  # OSError includes RequestException
+            except (OSError, ValueError) as e:  # OSError includes RequestException
                 logger.info(f"Couldn't resolve webfinger for {self.key.id()}",
                             exc_info=True)
+                if util.is_temporary_failure(e):
+                    webfinger_addr = orig_webfinger_addr
 
         if profile and profile.get('subject') == subject:
             # check that it links back to this user, otherwise anyone could claim
@@ -380,8 +385,13 @@ class ActivityPub(User, Protocol):
                         continue  # not a home page
                     home_page = Object(id=url)
                     self.fetch(home_page)
-                except Exception:
+                # OSError includes RequestException
+                except (HTTPException, OSError, ValueError) as e:
                     logger.info(f"Couldn't fetch {url}", exc_info=True)
+                    if (util.is_temporary_failure(e)
+                            and domain_from_link(url) == self.verified_domain):
+                        verified_domain = self.verified_domain
+                        break
                     continue
 
                 if home_page.key.id() == self.key.id():
@@ -673,6 +683,11 @@ class ActivityPub(User, Protocol):
         using @snarfed.org@snarfed.org's key.
 
         See :meth:`protocol.Protocol.fetch` for more details.
+
+        TODO: stop using ``gateway=True``, raise :class:`requests.RequestException`
+        etc instead of :class:`werkzeug.exceptions.BadGateway`, like
+        :meth:`web.Web.fetch`. Callers that catch ``BadGateway`` or use
+        ``requests_response`` will need to change too.
 
         Args:
           obj (models.Object): with the id to fetch. Fills data into the as2

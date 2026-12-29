@@ -6271,7 +6271,7 @@ class ActivityPubUtilsTest(TestCase):
             'url': 'https://foo.com/',
         }),
         # homepage fetch fails
-        requests_response(status=500),
+        requests_response(status=404),
     ])
     def test_reload_profile_verified_domain_fetch_fails(self, mock_get):
         user = self.make_user('http://foo.com/user', cls=ActivityPub,
@@ -6341,7 +6341,7 @@ class ActivityPubUtilsTest(TestCase):
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response(['not', 'a', 'dict']),  # webfinger
-        AssertionError('foo'),                    # home page
+        requests.exceptions.InvalidURL('foo'),    # home page
     ])
     def test_update_profile_unexpected_errors(self, mock_get):
         user = self.make_user('http://foo.com/user', cls=ActivityPub)
@@ -6359,6 +6359,65 @@ class ActivityPubUtilsTest(TestCase):
         self.assertEqual('@alice@foo.com', user.handle)
         self.assertIsNone(user.verified_domain)
         self.assertEqual(2, mock_get.call_count)
+
+    @patch.object(util.session, 'get')
+    def test_update_profile_webfinger_failure(self, mock_get):
+        subject = requests_response({'subject': 'acct:alice@custom.com'})
+
+        for i, (expected, resps) in enumerate((
+            # temporary, keep existing address
+            ('@alice@custom.com', [requests.ConnectionError('nope')]),
+            ('@alice@custom.com', [requests_response(status=503)]),
+            ('@alice@custom.com', [subject, requests_response(status=429)]),
+            # permanent, clear it
+            (None, [requests_response(status=404)]),
+            (None, [subject, requests_response(status=410)]),
+            (None, [requests_response('not json')]),
+        )):
+            with self.subTest(i=i):
+                id = f'http://foo{i}.com/user'
+                user = self.make_user(id, cls=ActivityPub,
+                                      webfinger_addr='@alice@custom.com')
+                obj = self.store_object(id=id, source_protocol='activitypub', as2={
+                    'type': 'Person',
+                    'id': id,
+                    'preferredUsername': 'alice',
+                })
+                mock_get.side_effect = resps
+                # separate request, since we cache responses
+                with app.test_request_context('/'):
+                    user.update_profile(obj)
+
+                for got in user, user.key.get(use_cache=False):
+                    self.assertEqual(expected, got.webfinger_addr)
+                    self.assertEqual(expected or f'@alice@foo{i}.com', got.handle)
+
+    @patch.object(util.session, 'get')
+    def test_update_profile_home_page_failure(self, mock_get):
+        for i, (expected, url, resp) in enumerate((
+            # temporary, keep existing domain
+            ('old.com', 'https://old.com/', requests.ConnectionError('nope')),
+            ('old.com', 'https://old.com/', requests_response(status=503)),
+            # temporary, but not the existing domain
+            (None, 'https://other.com/', requests_response(status=503)),
+            # permanent, clear it
+            (None, 'https://old.com/', requests_response(status=404)),
+        )):
+            with self.subTest(i=i):
+                id = f'http://foo{i}.com/user'
+                user = self.make_user(id, cls=ActivityPub, verified_domain='old.com')
+                obj = self.store_object(id=id, source_protocol='activitypub', as2={
+                    'type': 'Person',
+                    'id': id,
+                    'url': url,
+                })
+                mock_get.side_effect = [resp]
+                # separate request, since we cache responses
+                with app.test_request_context('/'):
+                    user.update_profile(obj)
+
+                self.assertEqual(expected, user.verified_domain)
+                self.assertEqual(expected, user.key.get(use_cache=False).verified_domain)
 
     def test_server_actor_override_status(self):
         actor = self.make_user('http://inst/person', cls=ActivityPub,
