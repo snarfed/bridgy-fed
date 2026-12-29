@@ -20,7 +20,6 @@ from arroba.datastore_storage import (
     MemcacheSequences,
 )
 from arroba.repo import Repo, Write
-import arroba.memcache
 import arroba.server
 from arroba.storage import Action, CommitData, Sequences
 from arroba.util import (
@@ -1025,8 +1024,8 @@ class ATProto(User, Protocol):
                         writes.append(Write(action=Action.DELETE,
                                             collection=collection, rkey=rkey))
 
-            with arroba.memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
-                                       retries=250):
+            with memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
+                                retries=250):
                 arroba.server.storage.commit(repo, writes)
             return True
 
@@ -1043,8 +1042,8 @@ class ATProto(User, Protocol):
         #
         # also covers reading and writing copies, so that concurrent sends of the same
         # object, eg a create and an update, don't both create records for it
-        with arroba.memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
-                                   retries=250):
+        with memcache.Lease(memcache.memcache, f'arroba-commit-{did}',
+                            retries=250):
             # another send may have added copies since we loaded base_obj
             stored_obj = base_obj.key.get(use_cache=False, use_global_cache=False)
 

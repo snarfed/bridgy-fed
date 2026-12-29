@@ -12,7 +12,6 @@ from arroba.did import encode_did_key
 from arroba import firehose
 from arroba.repo import Repo, Write
 from arroba.storage import Action, DEACTIVATED, SUBSCRIBE_REPOS_NSID
-import arroba.memcache
 import arroba.util
 from dns.resolver import NXDOMAIN
 import google.cloud.dns.client
@@ -56,6 +55,7 @@ import config
 from flask_app import app
 import hub
 import ids
+import memcache
 from models import Follower, Object, PROTOCOLS, Target
 from nostr import Nostr
 import protocol
@@ -3548,7 +3548,7 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
                 self.assertTrue(ATProto.send(obj, 'https://bsky.brid.gy'))
 
         # while the update is waiting for the repo's lease, the create finishes
-        orig_acquire = arroba.memcache.Lease.acquire
+        orig_acquire = memcache.Lease.acquire
         creates = [Thread(target=send_create)]
 
         def acquire(lease):
@@ -3558,7 +3558,7 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
                 thread.join(timeout=30)
             orig_acquire(lease)
 
-        with patch.object(arroba.memcache.Lease, 'acquire', acquire):
+        with patch.object(memcache.Lease, 'acquire', acquire):
             self.assertTrue(ATProto.send(update, 'https://bsky.brid.gy'))
 
         contents = self.storage.load_repo('did:plc:user').get_contents()
