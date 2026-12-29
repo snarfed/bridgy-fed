@@ -3762,6 +3762,7 @@ class ActivityPubTest(TestCase):
         mock_post.return_value = requests_response()
 
         self.store_followers()
+        orig_our_as1 = copy.deepcopy(self.user.obj.our_as1)
         ActivityPub.migrate_out(self.user, 'http://in.st/to')
 
         self.assertEqual(1, len(mock_post.call_args_list))
@@ -3775,9 +3776,14 @@ class ActivityPubTest(TestCase):
             'target': 'http://in.st/to',
         }, json_loads(kwargs['data']), ignore=['to', '@context'])
 
-        obj_as1 = self.user.obj_key.get().as1
-        self.assertEqual('http://in.st/to', obj_as1['movedTo'])
-        self.assertIn('http://in.st/to', obj_as1['alsoKnownAs'])
+        obj = self.user.obj_key.get()
+        self.assertEqual(orig_our_as1, obj.our_as1)
+        self.assertEqual({
+            'movedTo': 'http://in.st/to',
+            'alsoKnownAs': ['http://in.st/to'],
+        }, obj.extra_as1)
+        self.assertEqual('http://in.st/to', obj.as1['movedTo'])
+        self.assertIsNone(self.user.key.get().status)
 
     def test_migrate_out_keeps_other_changes_to_profile(self, _, mock_get, mock_post):
         mock_get.return_value = self.as2_resp({
@@ -3858,6 +3864,12 @@ class ActivityPubTest(TestCase):
         # remove that in _migrate_in. not sure why.
         self.assertEqual(['http://in.st/alice'],
                          ActivityPub.convert(user.obj_key.get())['alsoKnownAs'])
+
+    def test_migrate_in_removes_movedTo(self, *_):
+        self.user.obj.update(extra_as1={'movedTo': 'http://in.st/to'})
+        ActivityPub._migrate_in(self.user, 'http://in.st/alice')
+        self.assertEqual({'alsoKnownAs': ['http://in.st/alice']},
+                         self.user.obj_key.get().extra_as1)
 
 
 class ActivityPubUtilsTest(TestCase):

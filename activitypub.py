@@ -950,6 +950,8 @@ class ActivityPub(User, Protocol):
             if not profile.extra_as1:
                 profile.extra_as1 = {}
             util.add(profile.extra_as1.setdefault('alsoKnownAs', []), from_user_id)
+            # from an earlier migrate_out
+            profile.extra_as1.pop('movedTo', None)
 
         user.obj = user.obj.update(add_alias)
         memcache.evict(user.obj_key)
@@ -989,11 +991,13 @@ class ActivityPub(User, Protocol):
         logger.info(f'Delivering to AP followers: {move.as2}')
         ret = user.deliver(move, from_user=user, to_proto=cls)
 
-        # set the bridged actor's alsoKnownAs, movedTo
+        # set the bridged actor's alsoKnownAs, movedTo. use extra_as1 because our_as1
+        # gets cleared when we reload the profile
         def set_moved(profile):
-            profile.our_as1 = profile.as1
-            profile.our_as1['movedTo'] = to_user_id
-            util.add(profile.our_as1.setdefault('alsoKnownAs', []), to_user_id)
+            if not profile.extra_as1:
+                profile.extra_as1 = {}
+            profile.extra_as1['movedTo'] = to_user_id
+            util.add(profile.extra_as1.setdefault('alsoKnownAs', []), to_user_id)
 
         user.obj.update(set_moved)
 

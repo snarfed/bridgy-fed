@@ -921,8 +921,13 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
 
         # https://swicg.github.io/miscellany/#movedTo
         # https://docs.joinmastodon.org/spec/activitypub/#as
-        if obj_as1.get('movedTo'):
-            return 'moved'
+        #
+        # ignore movedTo in extra_as1. that comes from ActivityPub.migrate_out, and
+        # means that their bridged account moved, not their native account
+        if moved_to := obj_as1.get('movedTo'):
+            if (not self.obj.extra_as1
+                    or moved_to != self.obj.extra_as1.get('movedTo')):
+                return 'moved'
 
         # html_to_text is expensive, so only run it if we might need it. check
         # without #s since eg Mastodon renders hashtags as #<span>nobridge</span>
@@ -1062,7 +1067,7 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         # add to enabled_protocols in memory so that create_for (below) etc see it,
         # including its effects on status, but don't store to datastore until after
         # create_for in case it fails
-        self.add('enabled_protocols', to_proto.LABEL)
+        is_new = self.add('enabled_protocols', to_proto.LABEL)
 
         if to_proto.LABEL in ids.COPIES_PROTOCOLS:
             # do this even if there's an existing copy since we might need to
@@ -1071,6 +1076,11 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
 
         dms.maybe_send(from_=to_proto, to_user=self, type='welcome', text=f"""Welcome to Bridgy Fed! Your account will soon be bridged to {to_proto.PHRASE} at {self.html_link(proto=to_proto, name=False)}. <a href="https://fed.brid.gy/docs">See the docs</a> and <a href="https://{PRIMARY_DOMAIN}{self.user_page_path()}">your user page</a> for more information. To disable this and delete your bridged profile, block this account.""")
         self.update(lambda user: user.add('enabled_protocols', to_proto.LABEL))
+
+        # if they migrated their old bridged account out, this one hasn't moved
+        if (is_new and to_proto.LABEL == 'activitypub' and self.obj
+                and self.obj.extra_as1 and 'movedTo' in self.obj.extra_as1):
+            self.obj.update(lambda obj: (obj.extra_as1 or {}).pop('movedTo', None))
 
         common.create_task(queue='user-enabled', user=self.key.urlsafe(),
                            protocol=to_proto.LABEL)

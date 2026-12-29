@@ -718,6 +718,28 @@ class UserTest(TestCase):
         })
         self.assertEqual('ha.nl', self.user.handle_as(ATProto))
 
+    def test_enable_protocol_activitypub_removes_movedTo(self):
+        user = self.make_user('efake:user', cls=ExplicitFake,
+                              obj_as1={'objectType': 'person', 'id': 'efake:user'})
+        extra_as1 = {'movedTo': 'http://in.st/to', 'alsoKnownAs': ['http://in.st/to']}
+        user.obj.update(extra_as1=extra_as1)
+
+        user.enable_protocol(Fake)
+        self.assertEqual(extra_as1, user.obj_key.get().extra_as1)
+
+        user.enable_protocol(ActivityPub)
+        self.assertEqual({'alsoKnownAs': ['http://in.st/to']},
+                         user.obj_key.get().extra_as1)
+
+    def test_enable_protocol_activitypub_already_enabled_keeps_movedTo(self):
+        user = self.make_user('efake:user', cls=ExplicitFake,
+                              enabled_protocols=['activitypub'],
+                              obj_as1={'objectType': 'person', 'id': 'efake:user'})
+        user.obj.update(extra_as1={'movedTo': 'http://in.st/to'})
+
+        user.enable_protocol(ActivityPub)
+        self.assertEqual({'movedTo': 'http://in.st/to'}, user.obj_key.get().extra_as1)
+
     @patch.object(Fake, 'handle', None)
     def test_enable_protocol_no_handle(self):
         user = self.make_user(cls=Fake, id='fake:user')
@@ -1129,6 +1151,12 @@ class UserTest(TestCase):
             'movedTo': 'http://ot/her',
         }
         self.assertEqual('moved', self.user.status)
+
+    def test_status_movedTo_extra_as1(self):
+        # only the user's bridged account moved, not their native account
+        self.user.obj.our_as1 = {'foo': 'bar'}
+        self.user.obj.extra_as1 = {'movedTo': 'http://ot/her'}
+        self.assertIsNone(self.user.status)
 
     def test_status_nobridge_overrides_enabled_protocols(self):
         self.assertIsNone(self.user.status)
