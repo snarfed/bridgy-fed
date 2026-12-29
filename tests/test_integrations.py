@@ -1920,6 +1920,42 @@ class IntegrationTests(TestCase):
         self.assertNotIn('app.bsky.feed.post', repo.get_contents())
         self.assertEqual([], Object.get_by_id('https://other/bob/post').copies)
 
+    @patch.object(util.session, 'post', return_value=requests_response(''))
+    @patch.object(util.session, 'get')
+    def test_atproto_unfollow_of_activitypub_expired_follow(self, _, mock_post):
+        """ATProto unfollow of an ActivityPub user, stored follow has expired.
+
+        ATProto user alice.com, did:plc:alice
+        ActivityPub user bob@inst, https://inst/bob, did:plc:bob
+        """
+        alice = self.make_atproto_user('did:plc:alice')
+        bob = self.make_ap_user('https://inst/bob', did='did:plc:bob')
+
+        follow_id = 'at://did:plc:alice/app.bsky.graph.follow/123'
+        follower = Follower.get_or_create(from_=alice, to=bob,
+                                          follow=Object(id=follow_id).key)
+
+        self.firehose(repo='did:plc:alice', action='delete', seq=123,
+                      path='app.bsky.graph.follow/123')
+
+        self.assertEqual('inactive', follower.key.get().status)
+        self.assert_ap_deliveries(mock_post, ['https://inst/bob/inbox'],
+                                  from_user=alice, data={
+            'type': 'Undo',
+            'id': 'https://bsky.brid.gy/convert/ap/at://did:plc:alice/app.bsky.graph.follow/123#stop-following',
+            'actor': 'https://bsky.brid.gy/ap/did:plc:alice',
+            'url': {
+                'type': 'Link',
+                'rel': 'canonical',
+                'href': 'at://did:plc:alice/app.bsky.graph.follow/123#stop-following',
+            },
+            'object': {
+                'type': 'Follow',
+                'actor': 'https://bsky.brid.gy/ap/did:plc:alice',
+                'object': 'https://inst/bob',
+            },
+        }, ignore=['@context', 'contentMap', 'to', 'cc'])
+
     @patch.object(util.session, 'post', return_value=BSKY_SEND_MESSAGE_RESP)
     @patch.object(util.session, 'get', side_effect=[
         requests_response(DID_DOC),  # alice DID

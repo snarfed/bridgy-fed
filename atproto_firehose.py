@@ -38,7 +38,7 @@ from common import (
     report_exception,
 )
 from domains import PROTOCOL_DOMAINS
-from models import Cursor, Object, Target
+from models import Cursor, Follower, Object, Target
 from protocol import DELETE_TASK_DELAY
 from web import Web
 
@@ -496,7 +496,13 @@ def _handle_commit_op(event):
         if type == 'app.bsky.graph.follow':
             if (follow := ATProto.load(at_uri, remote=False)) and follow.bsky:
                 record_kwarg['our_as1']['object'] = follow.bsky['subject']
+            elif follower := Follower.query(
+                    Follower.follow == Object(id=at_uri).key).get():
+                # the follow may have expired via Object.expire
+                logger.info(f"Don't have {at_uri} stored, using followee from {follower}")
+                record_kwarg['our_as1']['object'] = follower.to.id()
             else:
+                logger.info(f"Skipping, don't have {at_uri} or a Follower for it")
                 return
 
     else:

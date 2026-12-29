@@ -33,7 +33,7 @@ import atproto_firehose
 from atproto_firehose import Event, events, handle, STORE_CURSOR_FREQ
 import common
 from memcache import memcache
-from models import Cursor, Object, Target
+from models import Cursor, Follower, Object, Target
 import protocol
 from protocol import DELETE_TASK_DELAY
 from .testutil import TestCase
@@ -1099,6 +1099,29 @@ class ATProtoFirehoseHandleTest(ATProtoTestCase):
             'id': activity_id,
             'actor': 'did:plc:user',
             'object': 'did:bo:b',
+        }
+
+        delayed_eta = util.to_utc_timestamp(NOW) + DELETE_TASK_DELAY.total_seconds()
+        self.assert_task(mock_create_task, 'receive', id=activity_id,
+                         our_as1=expected_as1, source_protocol='atproto',
+                         authed_as='did:plc:user', eta_seconds=delayed_eta)
+
+    def test_delete_follow_to_stop_following_expired_follow(self, mock_create_task):
+        follow_id = 'at://did:plc:user/app.bsky.graph.follow/123'
+        Follower(from_=ATProto(id='did:plc:user').key, to=Web(id='bob.com').key,
+                 follow=Object(id=follow_id).key).put()
+
+        events.put(Event(repo='did:plc:user', action='delete', seq=789,
+                         path='app.bsky.graph.follow/123', time='1900-02-04'))
+        handle(limit=1)
+
+        activity_id = f'{follow_id}#stop-following'
+        expected_as1 = {
+            'objectType': 'activity',
+            'verb': 'stop-following',
+            'id': activity_id,
+            'actor': 'did:plc:user',
+            'object': 'bob.com',
         }
 
         delayed_eta = util.to_utc_timestamp(NOW) + DELETE_TASK_DELAY.total_seconds()
