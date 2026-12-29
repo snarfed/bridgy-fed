@@ -713,6 +713,63 @@ class NostrTest(TestCase):
         self.assertIsNone(obj.nostr)
         self.assertEqual([], obj.copies)
 
+    @patch.object(Nostr, 'fetch')
+    def test_send_reply_fetch_not_in_transaction(self, mock_fetch):
+        def fetch(*args, **kwargs):
+            self.assertFalse(ndb.in_transaction())
+            return False
+        mock_fetch.side_effect = fetch
+
+        obj = self.store_object(id='fake:reply', source_protocol='fake', our_as1={
+            'objectType': 'note',
+            'author': 'fake:user',
+            'content': 'I hereby reply',
+            'inReplyTo': ID_URI,
+        })
+        # relay response doesn't match, so send returns False
+        FakeConnection.to_receive = [['OK', 'unused', False, '']]
+        self.assertFalse(Nostr.send(obj, 'reeelaaay', from_user=self.user))
+
+        mock_fetch.assert_called_once()
+        ((_, event),) = FakeConnection.sent
+        self.assertEqual(event, obj.key.get().nostr)
+
+    @patch.object(Nostr, 'fetch')
+    def test_send_concurrent_reuses_stored_event(self, mock_fetch):
+        reply = {
+            'id': 'fake:reply',
+            'source_protocol': 'fake',
+            'our_as1': {
+                'objectType': 'note',
+                'author': 'fake:user',
+                'content': 'I hereby reply',
+                'inReplyTo': ID_URI,
+            },
+        }
+        other = id_and_sign({
+            'kind': KIND_NOTE,
+            'pubkey': PUBKEY,
+            'content': 'I hereby reply',
+            'created_at': NOW_TS - 1,
+            'tags': [],
+        }, privkey=NSEC_URI)
+
+        # another send stores its event while we're converting
+        def fetch(*args, **kwargs):
+            self.store_object(**reply, nostr=other)
+            return False
+        mock_fetch.side_effect = fetch
+
+        obj = self.store_object(**reply)
+        FakeConnection.to_receive = [['OK', other['id'], True, '']]
+        self.assertTrue(Nostr.send(obj, 'reeelaaay', from_user=self.user))
+
+        self.assertEqual([['EVENT', other]], FakeConnection.sent)
+        stored = obj.key.get()
+        self.assertEqual(other, stored.nostr)
+        self.assertEqual([Target(uri='nostr:' + other['id'], protocol='nostr')],
+                         stored.copies)
+
     def test_convert_quote_not_bridged(self):
         self.store_object(id='fake:post', source_protocol='fake',
                           our_as1={'objectType': 'note', 'author': 'fake:bob'})

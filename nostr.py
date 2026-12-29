@@ -628,25 +628,20 @@ class Nostr(User, Protocol):
         # sets created_at to now, so if we convert fresh each time, we'll generate
         # new events with different ids.
         if not obj.nostr:
-            @ndb.transactional()
-            def convert():
-                nonlocal obj
-                # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly
-                # it is, ndb seems to use cache inside txes even though it shouldn't
-                # https://github.com/googleapis/python-ndb/issues/751
-                # https://github.com/googleapis/python-ndb/issues/888 ?
-                obj = obj.key.get(read_consistency=ndb.STRONG) or obj
-                if not obj.nostr:
-                    if event := to_cls.convert(obj, from_user=from_user):
-                        obj.nostr = event
-                        obj.put()
-            convert()
+            # this can make network requests, so do it outside the transaction
+            event = to_cls.convert(obj, from_user=from_user)
+            if not event:
+                # _convert already logged
+                return False
+
+            def set_nostr(o):
+                # another send may have stored its own event since we loaded obj
+                if not o.nostr:
+                    o.nostr = event
+
+            obj = obj.update(set_nostr)
 
         event = obj.nostr
-        if not event:
-            # _convert already logged
-            return False
-
         assert event.get('pubkey') == from_user.hex_pubkey(), (event, from_user.key)
         assert event.get('sig'), event
         id = event['id']
