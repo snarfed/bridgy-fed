@@ -238,16 +238,14 @@ def stop(from_user, to_proto):
 @command(['notify'], from_user_bridged=True,
          help_text="<em>notify</em>: enable notifications when someone who's not bridged replies to you, quotes you, or @-mentions you")
 def notify(from_user, to_proto):
-    from_user.send_notifs = 'all'
-    from_user.put()
+    from_user.update(send_notifs='all')
     return f"Notifications enabled! You'll now receive batched notifications via DM when someone on {to_proto.PHRASE} who's not bridged replies to you, quotes you, or @-mentions you. To disable, reply with the text 'mute'."
 
 
 @command(['mute'], from_user_bridged=True,
          help_text='<em>mute</em>: disable notifications')
 def mute(from_user, to_proto):
-    from_user.send_notifs = 'none'
-    from_user.put()
+    from_user.update(send_notifs='none')
     return f"Notifications disabled. You won't receive DM notifications when someone on {to_proto.PHRASE} who's not bridged replies to you, quotes you, or @-mentions you. To re-enable, reply with the text 'notify'."
 
 
@@ -526,12 +524,21 @@ def maybe_send(*, from_, to_user, text, type=None, in_reply_to=None, **kwargs):
 
     target_uri = to_user.target_for(to_user.obj, shared=False)
     target = models.Target(protocol=to_user.LABEL, uri=target_uri)
+
+    # record this before sending so that concurrent calls don't both send
+    if type:
+        is_new = False
+        def add_dm(user):
+            nonlocal is_new
+            is_new = user.add('sent_dms', dm)
+
+        to_user.update(add_dm)
+        if not is_new:
+            logger.info(f'  already sent {type} DM')
+            return
+
     create_task(queue='send', id=create_id, our_as1=create_as1, source_protocol='web',
                 protocol=to_user.LABEL, url=target.uri, user=from_.key.urlsafe())
-
-    if type:
-        to_user.sent_dms.append(dm)
-        to_user.put()
 
 
 def receive(*, from_user, obj):

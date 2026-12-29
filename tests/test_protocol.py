@@ -5234,6 +5234,25 @@ class ProtocolReceiveTest(TestCase):
         self.assertIsNone(Object.get_by_id('fake:create'))
         self.assertEqual(['fail', 'sent'], sent)
 
+    def test_update_profile_keeps_other_changes_to_user(self):
+        orig = Fake.handle_bare_object
+
+        # another request opts the user out after receive loads them
+        def handle_bare_object(*args, **kwargs):
+            self.modify_elsewhere(self.user, manual_opt_out=True)
+            return orig(*args, **kwargs)
+
+        with patch.object(Fake, 'handle_bare_object', side_effect=handle_bare_object):
+            Fake.receive_as1({
+                'objectType': 'person',
+                'id': 'fake:profile:user',
+                'displayName': 'Ms. ☕ Baz',
+            }, authed_as='fake:user')
+
+        stored = self.user.key.get(use_cache=False, use_global_cache=False)
+        self.assertTrue(stored.manual_opt_out)
+        self.assertEqual('fake:profile:user', stored.obj_key.id())
+
     def test_update_profile(self):
         self.user.obj = self.store_object(
             id='fake:profile:user',
@@ -6261,7 +6280,10 @@ class ProtocolReceiveTest(TestCase):
 
         user = self.make_user('efake:user', cls=ExplicitFake)
         self.assertFalse(user.is_enabled(Fake))
-        ExplicitFake.fetchable = {'efake:user': {'profile': 'info'}}
+        ExplicitFake.fetchable = {'efake:user': {
+            'objectType': 'person',
+            'profile': 'info',
+        }}
 
         # fake protocol isn't enabled yet, block should be a noop
         _, code = ExplicitFake.receive_as1(block)
@@ -6275,6 +6297,7 @@ class ProtocolReceiveTest(TestCase):
         self.assertEqual(202, code)
         user = user.key.get()
         self.assertEqual({
+            'objectType': 'person',
             'id': 'efake:user',
             'profile': 'info',
         }, user.obj.as1)
@@ -6303,7 +6326,11 @@ class ProtocolReceiveTest(TestCase):
                 'actor': 'fa.brid.gy',
                 'object': {
                     **follow,
-                    'actor': {'id': 'efake:user', 'profile': 'info'},
+                    'actor': {
+                        'objectType': 'person',
+                        'id': 'efake:user',
+                        'profile': 'info',
+                    },
                 },
             }),
         ], ExplicitFake.sent[1:])
@@ -6439,7 +6466,10 @@ class ProtocolReceiveTest(TestCase):
                        copies=[Target(uri='efake:bot', protocol='efake')])
 
         user = self.make_user('efake:user', cls=ExplicitFake)
-        ExplicitFake.fetchable = {'efake:user': {'id': 'efake:user'}}
+        ExplicitFake.fetchable = {'efake:user': {
+            'objectType': 'person',
+            'id': 'efake:user',
+        }}
 
         follow_as1 = {
             'objectType': 'activity',
@@ -6468,7 +6498,7 @@ class ProtocolReceiveTest(TestCase):
             'actor': 'fa.brid.gy',
             'object': {
                 **follow_as1,
-                'actor': {'id': 'efake:user'},
+                'actor': {'objectType': 'person', 'id': 'efake:user'},
                 'object': 'fa.brid.gy',
             },
         }), ExplicitFake.sent[1])

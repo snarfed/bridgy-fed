@@ -2150,6 +2150,26 @@ class WebTest(TestCase):
         self.assertEqual(('https://foo/feed', 'atom'), user.feed_url())
 
     @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_poll_feed_keeps_other_changes_to_user(self, _, mock_get, __):
+        common.RUN_TASKS_INLINE = False
+        self.user.obj.mf2 = ACTOR_MF2_REL_FEED_URL
+        self.user.obj.put()
+
+        # another request opts the user out while we're fetching their feed
+        def get(*args, **kwargs):
+            self.modify_elsewhere(self.user, manual_opt_out=True)
+            return requests_response(status=304, headers={'ETag': '"abc123"'})
+
+        mock_get.side_effect = get
+        resp = self.post('/queue/poll-feed', data={'domain': 'user.com'})
+        self.assertEqual(200, resp.status_code)
+
+        stored = self.user.key.get(use_cache=False, use_global_cache=False)
+        self.assertTrue(stored.manual_opt_out)
+        self.assertEqual('"abc123"', stored.feed_etag)
+        self.assertEqual(NOW, stored.last_polled_feed)
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
     def test_poll_feed_atom(self, mock_create_task, mock_get, _):
         common.RUN_TASKS_INLINE = False
         self.user.last_polled_feed = NOW

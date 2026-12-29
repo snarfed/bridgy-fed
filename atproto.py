@@ -669,10 +669,9 @@ class ATProto(User, Protocol):
                 return
             elif repo.status == TOMBSTONED:
                 # tombstoned repos can't be reactivated, have to wipe and start fresh
-                user.copies = []
+                user.remove_copies_on(cls)
                 if user.obj:
-                    user.obj.copies = []
-                    user.obj.put()
+                    user.obj.update(copies=[])
                 # fall through to create new DID, repo
             else:
                 # deactivated or deleted
@@ -714,8 +713,11 @@ class ATProto(User, Protocol):
 
         # don't add the copy id until the end, here, until we've fully
         # successfully created the DID, repo, etc
-        user.add('copies', Target(uri=did_plc.did, protocol='atproto'))
-        user.put()
+        def set_copy(u):
+            u.remove_copies_on(cls)
+            u.add('copies', Target(uri=did_plc.did, protocol='atproto'))
+
+        user.update(set_copy)
 
         # create user profile. can't include this in initial writes because
         # bluesky.to_as1 in convert fetches the pinned post, which with our
@@ -1608,8 +1610,9 @@ class ATProto(User, Protocol):
         bs.client.com.atproto.server.activateAccount()
 
         # 6: disable user's bridging, deactivate repo
-        user.remove('copies', Target(uri=to_user_id, protocol=cls.LABEL))
-        user.disable_protocol(ATProto)  # this calls user.put()
+        copy = Target(uri=to_user_id, protocol=cls.LABEL)
+        user.update(lambda u: u.remove('copies', copy))
+        user.disable_protocol(ATProto)
         arroba.server.storage.deactivate_repo(repo)
 
     @classmethod
@@ -1891,8 +1894,8 @@ def postprocess_writes(writes, user):
                                     collection='site.standard.publication',
                                     rkey=rkey, record=pub))
                 uri = at_uri(did, 'site.standard.publication', rkey)
-                user.obj.add('copies', Target(uri=uri, protocol='atproto'))
-                user.obj.put()
+                copy = Target(uri=uri, protocol='atproto')
+                user.obj.update(lambda o: o.add('copies', copy))
                 logger.info(f'creating {uri} for {user.obj_key.id()}')
 
     # last, since strong refs include the CIDs of records' final contents
@@ -2096,7 +2099,7 @@ def poll_chat_task():
             break
 
     # done!
-    bot.put()
+    bot.update(atproto_last_chat_log_cursor=bot.atproto_last_chat_log_cursor)
     return 'OK'
 
 

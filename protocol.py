@@ -1068,16 +1068,18 @@ class Protocol:
 
         # migrate!
         cls._migrate_in(user, from_user_id, **kwargs)
-        user.add('enabled_protocols', cls.LABEL)
-        user.put()
+        user.update(lambda u: u.add('enabled_protocols', cls.LABEL))
 
         # attach profile object
         if user.obj:
             if cls.HAS_COPIES:
                 profile_id = ids.profile_id(id=from_user_id, proto=cls)
-                user.obj.remove_copies_on(cls)
-                user.obj.add('copies', Target(uri=profile_id, protocol=cls.LABEL))
-                user.obj.put()
+
+                def set_copy(obj):
+                    obj.remove_copies_on(cls)
+                    obj.add('copies', Target(uri=profile_id, protocol=cls.LABEL))
+
+                user.obj.update(set_copy)
 
             common.create_task(queue='receive', obj_id=user.obj_key.id(),
                                authed_as=user.key.id())
@@ -1763,8 +1765,7 @@ class Protocol:
         if is_user:
             if obj.type == 'update' and crud_obj:
                 logger.info(f"update of the user's profile, re-storing user with obj_key {crud_obj.key.id()}")
-                from_user.obj = crud_obj
-                from_user.put()
+                from_user.update(obj=crud_obj)
 
         # deliver to targets
         resp = from_cls.deliver(obj, from_user=from_user, crud_obj=crud_obj)
@@ -1860,8 +1861,8 @@ class Protocol:
                                                   follow=obj.key, status='active')
             if (from_proto.USES_OBJECT_FEED
                     and from_proto.LABEL not in to_user.has_object_feed_followers_on):
-                to_user.has_object_feed_followers_on.append(from_proto.LABEL)
-                to_user.put()
+                to_user.update(lambda user: user.add('has_object_feed_followers_on',
+                                                     from_proto.LABEL))
 
             obj.add('notify', to_key)
             if to_user.is_enabled(from_proto):
@@ -1984,22 +1985,29 @@ class Protocol:
 
         if from_user.enabled_protocols:
             # from user has bridged copy accounts; transfer them to the new user
+            copies = []
             for label in from_user.enabled_protocols:
-                proto = PROTOCOLS[label]
-                if copy_id := from_user.get_copy(proto):
+                if copy_id := from_user.get_copy(PROTOCOLS[label]):
                     logger.info(f'Transferring {label} copy id {copy_id} to {target_id}')
-                    from_user.remove_copies_on(proto)
-                    to_user.add('copies', Target(uri=copy_id, protocol=label))
-                    to_user.add('enabled_protocols', label)
+                    copies.append(Target(uri=copy_id, protocol=label))
 
-            to_user.put()
+            def add_copies(user):
+                for copy in copies:
+                    user.add('copies', copy)
+                    user.add('enabled_protocols', copy.protocol)
+
+            def remove_copies(user):
+                for copy in copies:
+                    user.remove_copies_on(PROTOCOLS[copy.protocol])
+                user.enabled_protocols = []
+
+            to_user.update(add_copies)
             # after transferring copies so that get_or_create doesn't think
             # they're external copies and reject them
             to_user = to_cls.get_or_create(
                 target_id, allow_opt_out=True,
                 enabled_protocols=from_user.enabled_protocols)
-            from_user.enabled_protocols = []
-            from_user.put()
+            from_user.update(remove_copies)
 
         for proto in set(p for p in PROTOCOLS.values() if p):
             if to_user.is_enabled(proto) and not isinstance(to_user, proto):

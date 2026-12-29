@@ -552,7 +552,7 @@ def handle(limit=None):
                 # update to followers
                 ATProto.load(event.repo, raw=True, remote=True)
                 if user := ATProto.get_by_id(event.repo):
-                    user.put()
+                    user.update()
                     if user.obj and user.obj.as1:
                         update = Event(repo=event.repo,
                                        action='update',

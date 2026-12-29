@@ -103,6 +103,19 @@ class DmsTest(TestCase):
         self.assertEqual([], OtherFake.sent)
         self.assertEqual(expected_sent_dms, user.key.get().sent_dms)
 
+    def test_maybe_send_already_sent_elsewhere(self):
+        self.make_user(id='fa.brid.gy', cls=Web)
+        user = self.make_user(id='other:user', cls=OtherFake, obj_as1={'x': 'y'})
+
+        sent_dms = [DM(protocol='fake', type='replied_to_bridged_user')]
+        self.modify_elsewhere(user, sent_dms=sent_dms)
+
+        maybe_send(from_=Fake, to_user=user, text='hi hi hi',
+                   type='replied_to_bridged_user')
+        self.assertEqual([], OtherFake.sent)
+        self.assertEqual(sent_dms, user.sent_dms)
+        self.assertEqual(sent_dms, user.key.get().sent_dms)
+
     def test_maybe_send_from_user(self):
         alice = self.make_user(id='fake:alice', cls=Fake)
         bob = self.make_user(id='other:bob', cls=OtherFake, obj_as1={'x': 'y'})

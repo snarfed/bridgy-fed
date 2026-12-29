@@ -168,14 +168,13 @@ class Fake(User, protocol.Protocol):
         if not user.get_copy(cls):
             copy = Target(uri=ids.translate_user_id(id=id, from_=user, to=cls),
                           protocol=cls.LABEL)
-            util.add(user.copies, copy)
-            user.put()
+            user.update(lambda u: u.add('copies', copy))
 
         if user.obj and not user.obj.get_copy(cls):
             profile_copy_id = ids.translate_object_id(
                 id=user.profile_id(), from_=user, to=cls)
-            user.obj.add('copies', Target(uri=profile_copy_id, protocol=cls.LABEL))
-            user.obj.put()
+            profile_copy = Target(uri=profile_copy_id, protocol=cls.LABEL)
+            user.obj.update(lambda o: o.add('copies', profile_copy))
 
     @classmethod
     def migrate_out(cls, user, to_user_id):
@@ -657,6 +656,18 @@ class TestCase(unittest.TestCase, testutil.Asserts):
         obj = Object(**kwargs)
         obj.put()
         return obj
+
+    @staticmethod
+    def modify_elsewhere(entity, **props):
+        """Modifies a stored entity as if from another request.
+
+        Doesn't touch the in memory entity or ndb's in context cache, so they're
+        stale afterward.
+        """
+        stored = entity.key.get(use_cache=False, use_global_cache=False)
+        for prop, val in props.items():
+            setattr(stored, prop, val)
+        stored.put(use_cache=False)
 
     @staticmethod
     def random_keys_and_cids(num):

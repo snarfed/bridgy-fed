@@ -272,6 +272,44 @@ class KeyPair(ndb.Model):
                     and self.private_key_bytes == other.private_key_bytes)
 
 
+def generate_ap_keypair():
+    """Generates a new ActivityPub RSA :class:`KeyPair`."""
+    # public_exponent is required and has no default. "Unless you have a specific
+    # reason to do otherwise, you should always use 65537."
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#generation
+    key = rsa.generate_private_key(public_exponent=65537, key_size=KEY_BITS)
+    return KeyPair(
+        protocol='activitypub', algorithm='rsa',
+        public_key_bytes=key.public_key().public_bytes(
+            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo),
+        private_key_bytes=key.private_bytes(
+            Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption()),
+    )
+
+
+def generate_nostr_keypair():
+    """Generates a new Nostr secp256k1 :class:`KeyPair`."""
+    priv = secp256k1.PrivateKey()
+    pub_hex = granary.nostr.pubkey_from_privkey(priv.private_key.hex())
+    return KeyPair(
+        protocol='nostr', algorithm='secp256k1',
+        public_key_bytes=bytes.fromhex(pub_hex),
+        private_key_bytes=priv.private_key,
+    )
+
+
+def generate_farcaster_keypair():
+    """Generates a new Farcaster Ed25519 :class:`KeyPair`."""
+    priv = Ed25519PrivateKey.generate()
+    return KeyPair(
+        protocol='farcaster', algorithm='ed25519',
+        public_key_bytes=priv.public_key().public_bytes(
+            Encoding.Raw, PublicFormat.Raw),
+        private_key_bytes=priv.private_bytes(
+            Encoding.Raw, PrivateFormat.Raw, NoEncryption()),
+    )
+
+
 class ProtocolUserMeta(type(ndb.Model)):
     """:class:`User` metaclass. Registers all subclasses in ``PROTOCOLS``."""
     def __new__(meta, name, bases, class_dict):
@@ -357,35 +395,44 @@ class BaseModel:
         self.lock = Lock()
 
     @ndb.transactional()
-    def update(self, fn):
+    def update(self, fn=None, **props):
         """Applies a change to this entity, both in memory and in the datastore.
 
-        Stores the current datastore entity with ``fn`` applied, not this one, so
+        Stores the current datastore entity with the change applied, not this one, so
         that we don't overwrite other writers' changes. If there isn't one, stores
         this one.
 
-        ``fn`` may run multiple times, including on the same entity, so it should be
-        idempotent and shouldn't have side effects, eg network requests or tasks.
+        ``fn`` runs on this entity first, then on the stored one. It may also run
+        again if the transaction retries, so it should be idempotent and shouldn't
+        have side effects, eg network requests or tasks.
+
+        Pass either ``fn`` or ``props``, not both. With neither, just re-stores the
+        entity to recalculate computed properties.
 
         Args:
           fn (callable): takes a single entity arg, modifies it in place
+          props: property values to set
 
         Returns:
           BaseModel: the stored entity. May have other writers' changes that this
           one doesn't.
         """
+        assert not (fn and props)
+
         # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly it is,
         # ndb seems to use cache inside txes even though it shouldn't
         # https://github.com/googleapis/python-ndb/issues/751
         # https://github.com/googleapis/python-ndb/issues/888 ?
         stored = self.key.get(read_consistency=ndb.STRONG)
-        fn(self)
-        if stored:
-            fn(stored)
-        else:
-            stored = self
+        for entity in (self, stored) if stored else (self,):
+            for prop, val in props.items():
+                setattr(entity, prop, val)
+            if fn:
+                fn(entity)
 
+        stored = stored or self
         stored.put()
+        self.updated = stored.updated
         return stored
 
     def add(self, prop, val):
@@ -580,9 +627,8 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         another protocol, returns that user instead. Note that they'll be a
         different type than ``cls``!
 
-        Not transactional because transactions don't read or write memcache. :/
-        Fortunately we don't really depend on atomicity for much, last writer wins
-        is usually fine.
+        Not transactional overall, since it makes network requests, but only writes
+        its own changes, in :meth:`update`, so it doesn't overwrite other writers'.
 
         Args:
           propagate (bool): whether to create copies of this user in push-based
@@ -608,6 +654,12 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         # TODO?
         # id = ids.normalize_user_id(id=id, proto=cls)
 
+        # TODO: propagate more fields?
+        def set_fields(u):
+            for field in ['obj', 'obj_key', 'manual_opt_out']:
+                if getattr(u, field, None) is None and kwargs.get(field) is not None:
+                    setattr(u, field, kwargs[field])
+
         user = cls.get_by_id(id, allow_opt_out=True)
         new_protocols = set(enabled_protocols)
         changed = False
@@ -620,13 +672,9 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
                 return None
             user.existing = True
 
-            # TODO: propagate more fields?
-            for field in ['obj', 'obj_key', 'manual_opt_out']:
-                old_val = getattr(user, field, None)
-                new_val = kwargs.get(field)
-                if old_val is None and new_val is not None:
-                    setattr(user, field, new_val)
-                    changed = True
+            orig = (user.obj_key, user.manual_opt_out)
+            set_fields(user)
+            changed = (user.obj_key, user.manual_opt_out) != orig
 
             new_protocols -= set(user.enabled_protocols)
 
@@ -667,10 +715,18 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
             for label in new_protocols:
                 user.remove('enabled_protocols', label)
 
+        def store(u):
+            set_fields(u)
+            for label in new_protocols:
+                if label in user.enabled_protocols:
+                    u.add('enabled_protocols', label)
+                else:
+                    u.remove('enabled_protocols', label)
+
         if user.existing and not propagate:
             if changed:
                 try:
-                    user.put()
+                    user.update(store)
                 except AssertionError as e:
                     logger.debug(e)
                     error(f'Bad {cls.__name__} id {id} : {e}')
@@ -690,11 +746,12 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
                             logger.info(f'failed creating {proto.LABEL} copy',
                                         exc_info=True)
                             user.remove('enabled_protocols', proto.LABEL)
+                            new_protocols.add(proto.LABEL)
                     else:
                         logger.debug(f'{proto.LABEL} not enabled or user copy already exists, skipping propagate')
 
         try:
-            user.put()
+            user.update(store)
         except AssertionError as e:
             error(f'Bad {cls.__name__} id {id} : {e}')
 
@@ -1001,7 +1058,7 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
             to_proto.create_for(self)
 
         dms.maybe_send(from_=to_proto, to_user=self, type='welcome', text=f"""Welcome to Bridgy Fed! Your account will soon be bridged to {to_proto.PHRASE} at {self.html_link(proto=to_proto, name=False)}. <a href="https://fed.brid.gy/docs">See the docs</a> and <a href="https://{PRIMARY_DOMAIN}{self.user_page_path()}">your user page</a> for more information. To disable this and delete your bridged profile, block this account.""")
-        self.put()
+        self.update(lambda user: user.add('enabled_protocols', to_proto.LABEL))
 
         common.create_task(queue='user-enabled', user=self.key.urlsafe(),
                            protocol=to_proto.LABEL)
@@ -1013,8 +1070,7 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Args:
           to_proto (:class:`protocol.Protocol` subclass)
         """
-        self.remove('enabled_protocols', to_proto.LABEL)
-        self.put()
+        self.update(lambda user: user.remove('enabled_protocols', to_proto.LABEL))
         msg = f'Disabled {to_proto.LABEL} for {self.key.id()} : {self.user_page_path()}'
         logger.info(msg)
 
@@ -1088,6 +1144,31 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
             if kp.protocol == protocol:
                 return kp
 
+    def _get_or_generate_keypair(self, protocol, generate_fn):
+        """Returns this user's :class:`KeyPair` for ``protocol``.
+
+        Generates and stores a new one if necessary.
+
+        Args:
+          protocol (str)
+          generate_fn (callable): takes no args, returns a new :class:`KeyPair`
+
+        Returns:
+          KeyPair:
+        """
+        if not self._keypair(protocol):
+            logger.info(f'generating {protocol} keypair for {self.key.id()}')
+            new = generate_fn()
+
+            def add(user):
+                if not user._keypair(protocol):
+                    user.keypairs.append(new)
+
+            # another request may have stored one first, so use the stored user's
+            self.keypairs = self.update(add).keypairs
+
+        return self._keypair(protocol)
+
     @memcache.memoize(key=lambda self: self.key.id())
     def public_pem(self):
         """Returns the user's PEM-encoded ActivityPub public RSA key.
@@ -1095,8 +1176,8 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Returns:
           bytes:
         """
-        self._maybe_generate_ap_key()
-        return self._keypair('activitypub').public_key_bytes
+        return self._get_or_generate_keypair(
+            'activitypub', generate_ap_keypair).public_key_bytes
 
     @memcache.memoize(key=lambda self: self.key.id())
     def private_pem(self):
@@ -1105,27 +1186,8 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Returns:
           bytes:
         """
-        self._maybe_generate_ap_key()
-        return self._keypair('activitypub').private_key_bytes
-
-    def _maybe_generate_ap_key(self):
-        """Generates this user's ActivityPub private key if necessary."""
-        if self._keypair('activitypub'):
-            return
-
-        logger.info(f'generating AP keypair for {self.key.id()}')
-        # public_exponent is required and has no default. "Unless you have a specific
-        # reason to do otherwise, you should always use 65537."
-        # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#generation
-        key = rsa.generate_private_key(public_exponent=65537, key_size=KEY_BITS)
-        self.keypairs.append(KeyPair(
-            protocol='activitypub', algorithm='rsa',
-            public_key_bytes=key.public_key().public_bytes(
-                Encoding.PEM, PublicFormat.SubjectPublicKeyInfo),
-            private_key_bytes=key.private_bytes(
-                Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption()),
-        ))
-        self.put()
+        return self._get_or_generate_keypair(
+            'activitypub', generate_ap_keypair).private_key_bytes
 
     def nsec(self):
         """Returns the user's bech32-encoded Nostr private secp256k1 key.
@@ -1133,9 +1195,8 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Returns:
           str:
         """
-        self._maybe_generate_nostr_key()
-        privkey = secp256k1.PrivateKey(
-            self._keypair('nostr').private_key_bytes, raw=True)
+        keypair = self._get_or_generate_keypair('nostr', generate_nostr_keypair)
+        privkey = secp256k1.PrivateKey(keypair.private_key_bytes, raw=True)
         return granary.nostr.bech32_encode('nsec', privkey.serialize())
 
     def hex_pubkey(self):
@@ -1144,8 +1205,8 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Returns:
           str:
         """
-        self._maybe_generate_nostr_key()
-        return self._keypair('nostr').public_key_bytes.hex()
+        keypair = self._get_or_generate_keypair('nostr', generate_nostr_keypair)
+        return keypair.public_key_bytes.hex()
 
     def npub(self):
         """Returns the user's bech32-encoded ActivityPub public secp256k1 key.
@@ -1154,21 +1215,6 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
           str:
         """
         return granary.nostr.bech32_encode('npub', self.hex_pubkey())
-
-    def _maybe_generate_nostr_key(self):
-        """Generates this user's Nostr private key if necessary."""
-        if self._keypair('nostr'):
-            return
-
-        logger.info(f'generating Nostr keypair for {self.key.id()}')
-        priv = secp256k1.PrivateKey()
-        pub_hex = granary.nostr.pubkey_from_privkey(priv.private_key.hex())
-        self.keypairs.append(KeyPair(
-            protocol='nostr', algorithm='secp256k1',
-            public_key_bytes=bytes.fromhex(pub_hex),
-            private_key_bytes=priv.private_key,
-        ))
-        self.put()
 
     def farcaster_key(self):
         """Returns the user's Farcaster signing key.
@@ -1180,25 +1226,9 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         Returns:
           cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PrivateKey:
         """
-        self._maybe_generate_farcaster_key()
-        return Ed25519PrivateKey.from_private_bytes(
-            self._keypair('farcaster').private_key_bytes)
-
-    def _maybe_generate_farcaster_key(self):
-        """Generates this user's Farcaster Ed25519 keypair if necessary."""
-        if self._keypair('farcaster'):
-            return
-
-        logger.info(f'generating Farcaster keypair for {self.key.id()}')
-        priv = Ed25519PrivateKey.generate()
-        self.keypairs.append(KeyPair(
-            protocol='farcaster', algorithm='ed25519',
-            public_key_bytes=priv.public_key().public_bytes(
-                Encoding.Raw, PublicFormat.Raw),
-            private_key_bytes=priv.private_bytes(
-                Encoding.Raw, PrivateFormat.Raw, NoEncryption()),
-        ))
-        self.put()
+        keypair = self._get_or_generate_keypair('farcaster',
+                                                generate_farcaster_keypair)
+        return Ed25519PrivateKey.from_private_bytes(keypair.private_key_bytes)
 
     def name(self):
         """Returns this user's human-readable name, eg ``Ryan Barrett``."""
@@ -1316,12 +1346,12 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         if obj:
             if obj.type:
                 assert obj.type in as1.ACTOR_TYPES, obj.type
-            self.obj = obj
+            self.update(obj=obj)
         elif raise_:
             raise RuntimeError(f"Couldn't load {id} on {self.PHRASE}")
-
-        # write the user so that we re-populate any computed properties
-        self.put()
+        else:
+            # write the user anyway to re-populate any computed properties
+            self.update()
 
     def user_page_path(self, rest=None, prefer_id=False):
         """Returns the user's Bridgy Fed user page path.
@@ -1566,8 +1596,7 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
             return key.get()
 
         if obj := Web.load(url, csv=True):
-            self.blocks.append(obj.key)
-            self.put()
+            self.update(lambda user: user.add('blocks', obj.key))
             return obj
 
     def remove_domain_blocklist(self, url):
@@ -1583,8 +1612,7 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
 
         key = Object(id=maybe_truncate_key_id(url)).key
         if key in self.blocks:
-            self.blocks.remove(key)
-            self.put()
+            self.update(lambda user: user.remove('blocks', key))
             return key.get()
 
         if obj := Web.load(url, csv=True):

@@ -1351,6 +1351,84 @@ class UserTest(TestCase):
         self.assertEqual([dm], stored.sent_dms)
         self.assertEqual(['efake'], stored.enabled_protocols)
 
+    def test_update_props(self):
+        user = self.make_user('fake:user', cls=Fake)
+        self.modify_elsewhere(user, enabled_protocols=['efake'])
+
+        got = user.update(send_notifs='none', is_donor=True)
+        self.assertEqual('none', user.send_notifs)
+        self.assertTrue(user.is_donor)
+
+        for stored in got, user.key.get(use_cache=False, use_global_cache=False):
+            self.assertEqual('none', stored.send_notifs)
+            self.assertTrue(stored.is_donor)
+            self.assertEqual(['efake'], stored.enabled_protocols)
+            self.assertEqual(util.as_utc(stored.updated), util.as_utc(user.updated))
+
+    def test_update_fn_and_props(self):
+        with self.assertRaises(AssertionError):
+            self.user.update(lambda u: None, send_notifs='none')
+
+    def test_generate_keys_already_generated_elsewhere(self):
+        for fn in (User.public_pem, User.private_pem, User.nsec, User.hex_pubkey,
+                   lambda user: user.farcaster_key().private_bytes_raw()):
+            with self.subTest(fn=fn):
+                user = self.make_user('fake:user', cls=Fake, keypairs=[])
+                other = user.key.get(use_cache=False, use_global_cache=False)
+                expected = fn(other)
+                memcache.memcache.flush_all()
+                memcache.pickle_memcache.flush_all()
+
+                self.assertEqual(expected, fn(user))
+                stored = user.key.get(use_cache=False, use_global_cache=False)
+                self.assertEqual(1, len(stored.keypairs))
+                self.assertEqual(stored.keypairs, user.keypairs)
+
+    def test_user_writes_keep_other_changes(self):
+        actor = {
+            'objectType': 'person',
+            'id': 'fake:profile:user',
+            'displayName': 'Ms User',
+        }
+        Fake.fetchable['fake:profile:user'] = actor
+        self.store_object(id='https://exam.pl/list', csv='#domain\nbad.com',
+                          source_protocol='web')
+        self.make_user('fake:user', cls=Fake, enabled_protocols=['other'],
+                       obj_id='fake:profile:user', obj_as1=actor,
+                       blocks=[Object(id='https://exam.pl/list').key])
+
+        for fn in (
+                lambda user: user.reload_profile(),
+                lambda user: user.enable_protocol(ExplicitFake),
+                lambda user: user.disable_protocol(OtherFake),
+                lambda user: user.remove_domain_blocklist('https://exam.pl/list'),
+        ):
+            with self.subTest(fn=fn):
+                user = Fake.get_by_id('fake:user')
+                self.modify_elsewhere(user, manual_opt_out=True)
+
+                fn(user)
+                stored = user.key.get(use_cache=False, use_global_cache=False)
+                self.assertTrue(stored.manual_opt_out)
+
+                self.modify_elsewhere(user, manual_opt_out=None)
+
+    def test_get_or_create_keeps_other_changes(self):
+        user = self.make_user('fake:user', cls=Fake)
+        orig = Fake.get_canonical_external_id
+
+        # another request opts the user out after get_or_create loads them
+        def opt_out(self_):
+            self.modify_elsewhere(user, manual_opt_out=True)
+            return orig(self_)
+
+        with patch.object(Fake, 'get_canonical_external_id', opt_out):
+            Fake.get_or_create('fake:user', enabled_protocols=['efake'])
+
+        stored = user.key.get(use_cache=False, use_global_cache=False)
+        self.assertTrue(stored.manual_opt_out)
+        self.assertEqual(['efake'], stored.enabled_protocols)
+
     def test_add_to_copies_updates_memcache(self):
         cache_key = memcache.memoize_key(
             models.get_original_user_key, 'other:x')

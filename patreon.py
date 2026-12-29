@@ -90,9 +90,7 @@ def link(auth, users, overwrite=False):
             logger.info(f'Linking {user.key.id()} to Patreon user {auth.key.id()}, is_donor={is_donor}')
             if user.donor_key != auth.key:
                 linked.append(user.handle_or_id())
-            user.donor_key = auth.key
-            user.is_donor = is_donor
-            user.put()
+            user.update(donor_key=auth.key, is_donor=is_donor)
 
     if linked:
         flash(f'Linked {", ".join(linked)} to Patreon.')

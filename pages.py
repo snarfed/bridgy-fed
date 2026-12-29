@@ -571,13 +571,11 @@ def toggle_notifs(user=None):
       user (models.User)
     """
     if user.send_notifs == 'all':
-        user.send_notifs = 'none'
+        user.update(send_notifs='none')
         verb = 'disabled'
     else:
-        user.send_notifs = 'all'
+        user.update(send_notifs='all')
         verb = 'enabled'
-
-    user.put()
 
     flash(f'DM notifications {verb} for {user.handle_or_id()}.')
     return redirect('/settings')

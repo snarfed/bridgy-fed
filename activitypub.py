@@ -385,7 +385,8 @@ class ActivityPub(User, Protocol):
                         self.verified_domain = domain
                         break
 
-        self.put()
+        self.update(webfinger_addr=self.webfinger_addr,
+                    verified_domain=self.verified_domain)
 
     @classmethod
     def owns_id(cls, id):

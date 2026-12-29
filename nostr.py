@@ -409,8 +409,8 @@ class Nostr(User, Protocol):
             return
 
         logger.info(f'adding Nostr copy user {user.npub()} for {user.key}')
-        user.add('copies', Target(uri='nostr:' + user.hex_pubkey(), protocol='nostr'))
-        user.put()
+        copy = Target(uri='nostr:' + user.hex_pubkey(), protocol='nostr')
+        user.update(lambda u: u.add('copies', copy))
 
         # create profile (kind 0) and relays (kind 10002) events if necessary
         if user.obj and user.obj.get_copy(Nostr):
@@ -452,7 +452,7 @@ class Nostr(User, Protocol):
                 profile = Object.get_or_create('nostr:' + event['id'], nostr=event,
                                                source_protocol='nostr',
                                                authed_as=self.key.id())
-                self.obj_key = profile.key
+                self.obj = profile
             elif kind == KIND_RELAYS and not relays:
                 relays = Object.get_or_create('nostr:' + event['id'], nostr=event,
                                                source_protocol='nostr',
@@ -462,8 +462,10 @@ class Nostr(User, Protocol):
             if profile and relays:
                 break
 
-        # re-checks NIP-05 in status()
-        self.put()
+        # re-check NIP-05 in status() before the tx since it's a network fetch
+        self.status
+        self.update(obj_key=self.obj_key, relays=self.relays,
+                    valid_nip05=self.valid_nip05)
 
     @classmethod
     def set_username(to_cls, user, username):

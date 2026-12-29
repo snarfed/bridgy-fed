@@ -323,8 +323,7 @@ def handle(event):
         obj = Object.get_or_create(obj_id, nostr=event, authed_as=authed_as,
                                    source_protocol=Nostr.LABEL)
         if user := Nostr.get_by_id(authed_as):
-            user.relays = obj.key
-            user.put()
+            user.update(relays=obj.key)
         return
 
     delay = DELETE_TASK_DELAY if event.get('kind') == KIND_DELETE else None

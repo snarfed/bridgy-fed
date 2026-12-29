@@ -384,7 +384,8 @@ class Web(User, Protocol):
         if not getattr(self, 'existing', None) == False:  # ie this is a new user
             self.reload_profile(gateway=True, raise_=False)
 
-        self.put()
+        self.update(has_redirects=self.has_redirects,
+                    redirects_error=self.redirects_error)
         return self
 
     @classmethod
@@ -870,7 +871,7 @@ def enable_web_site():
         flash(invalid_msg)
         return render_template('enter_web_site.html'), 400
 
-    user.put()
+    user.update()
 
     if user.redirects_error == OWNS_WEBFINGER:
         flash(f'{url} looks like a fediverse server! Try a normal web site.')
@@ -934,8 +935,7 @@ def webmention_external():
         error(f'No user found for domain {domain}')
 
     if not appengine_info.READ_ONLY:
-        user.last_webmention_in = util.now()
-        user.put()
+        user.update(last_webmention_in=util.now())
 
     form = request.form.to_dict()
     form.pop('internal', None)  # don't let external clients set internal
@@ -978,7 +978,6 @@ def poll_feed(user, feed_url, rel_type):
     type = FEED_TYPES.get(content_type)
     if resp.status_code == 304:
         logger.info('Feed is unchanged since last poll')
-        user.put()
         return []
     elif rel_type == 'html':
         activities = microformats2.html_hfeed_to_as1(resp, implied=False)
@@ -1116,7 +1115,10 @@ def poll_feed_task():
         else:
             raise
 
-    user.put()
+    user.update(last_polled_feed=user.last_polled_feed,
+                feed_etag=user.feed_etag,
+                feed_last_modified=user.feed_last_modified,
+                feed_last_item=user.feed_last_item)
 
     if not user.feed_url()[0]:
         logger.info('No feed URL any more, not polling again')
