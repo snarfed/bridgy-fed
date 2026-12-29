@@ -1286,8 +1286,8 @@ class NostrTest(TestCase):
         self.assert_req(mock_get, 'https://foo.com/.well-known/nostr.json?name=alice')
         self.assertIsNone(user.valid_nip05)
 
-    @patch.object(util.session, 'get', return_value=requests_response(''))  # NIP-05 checks
-    def test_status(self, _):
+    @patch.object(util.session, 'get')
+    def test_status(self, mock_get):
         self.assertEqual('no-profile', Nostr().status)
         self.assertEqual('no-profile', Nostr(valid_nip05='alice@foo.com').status)
 
@@ -1306,17 +1306,25 @@ class NostrTest(TestCase):
         self.assertIsNone(user.status)
         self.assertEqual('foo.com', user.handle_pay_level_domain)
 
+        mock_get.assert_not_called()
+
     @patch.object(util.session, 'get', return_value=requests_response({
         'names': {'alice': PUBKEY_2},
     }))
-    def test_status_unsets_valid_nip05_on_other_users(self, mock_get):
+    def test_update_profile_unsets_valid_nip05_on_other_users(self, mock_get):
         alice = self.make_user(id=PUBKEY_URI, cls=Nostr, valid_nip05='alice@foo.com')
         self.assertEqual('alice@foo.com', alice.valid_nip05)
 
         profile = self.make_profile(pubkey=PUBKEY_2, privkey=NSEC_URI_2,
                                     nip05='alice@foo.com')
         profile_obj = self.store_object(id=profile['id'], nostr=profile)
-        bob = self.make_user(id=PUBKEY_URI_2, cls=Nostr, obj_key=profile_obj.key)
+        bob = self.make_user(id=PUBKEY_URI_2, cls=Nostr)
+        mock_get.assert_not_called()
+        bob.update_profile(profile_obj)
+
+        bob = bob.key.get()
+        self.assertEqual(profile_obj.key, bob.obj_key)
+        self.assertIsNone(bob.status)
 
         self.assertEqual('alice@foo.com', bob.valid_nip05)
         self.assertEqual('foo.com', bob.handle_pay_level_domain)
@@ -1325,6 +1333,21 @@ class NostrTest(TestCase):
         alice = alice.key.get()
         self.assertIsNone(alice.valid_nip05)
         self.assertIsNone(alice.handle_pay_level_domain)
+
+    @patch.object(util.session, 'get')
+    def test_update_profile_nip05_fetch_not_in_transaction(self, mock_get):
+        def get(*args, **kwargs):
+            self.assertFalse(ndb.in_transaction())
+            return requests_response({'names': {'alice': PUBKEY}})
+        mock_get.side_effect = get
+
+        profile = self.make_profile()
+        profile_obj = self.store_object(id=profile['id'], nostr=profile)
+        user = self.make_user(id=PUBKEY_URI, cls=Nostr)
+        user.update_profile(profile_obj)
+
+        mock_get.assert_called_once()
+        self.assertEqual('alice@foo.com', user.key.get().valid_nip05)
 
     @patch('secrets.token_urlsafe', return_value='towkin')
     def test_receive_repost_loads_original_authors_profile(self, _):

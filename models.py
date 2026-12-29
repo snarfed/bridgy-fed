@@ -1368,12 +1368,24 @@ class User(BaseModel, StringIdModel, metaclass=ProtocolUserMeta):
         if obj:
             if obj.type:
                 assert obj.type in as1.ACTOR_TYPES, obj.type
-            self.update(obj=obj)
+            self.update_profile(obj)
         elif raise_:
             raise RuntimeError(f"Couldn't load {id} on {self.PHRASE}")
         else:
             # write the user anyway to re-populate any computed properties
             self.update()
+
+    def update_profile(self, obj, **props):
+        """Sets and stores this user's profile object.
+
+        Subclasses can override this to make network requests, eg to verify the
+        profile's contents, before the transaction in :meth:`update`.
+
+        Args:
+          obj (Object)
+          props: other properties to set, passed through to :meth:`update`
+        """
+        self.update(obj=obj, **props)
 
     def user_page_path(self, rest=None, prefer_id=False):
         """Returns the user's Bridgy Fed user page path.

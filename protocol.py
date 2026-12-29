@@ -1760,7 +1760,7 @@ class Protocol:
         if is_user:
             if obj.type == 'update' and crud_obj:
                 logger.info(f"update of the user's profile, re-storing user with obj_key {crud_obj.key.id()}")
-                from_user.update(obj=crud_obj)
+                from_user.update_profile(crud_obj)
 
         # deliver to targets
         resp = from_cls.deliver(obj, from_user=from_user, crud_obj=crud_obj)

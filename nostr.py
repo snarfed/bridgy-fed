@@ -183,33 +183,8 @@ class Nostr(User, Protocol):
         elif not self.obj or not self.obj.as1:
             return 'no-profile'
 
-        # check NIP-05
         nip05 = self.nip_05()
-        if not nip05:
-            self.valid_nip05 = None
-        elif nip05 != self.valid_nip05:
-            self.valid_nip05 = None
-            try:
-                if nip05_to_npub(nip05) == self.npub():
-                    logger.info(f'resolved valid NIP-05 {nip05} for {self.key}')
-                    self.valid_nip05 = nip05
-            except BaseException as e:
-                code, _ = util.interpret_http_exception(e)
-                if not code:
-                    logger.info(e)
-
-            if self.valid_nip05:
-                # unset this NIP-05 on any other Nostr users that currently have it
-                others = Nostr.query(Nostr.valid_nip05 == nip05).fetch()
-                to_put = []
-                for other in others:
-                    if other.key.id() != self.key.id():
-                        logger.info(f'removing NIP-05 {other.valid_nip05} from {other.key}')
-                        other.valid_nip05 = None
-                        to_put.append(other)
-                ndb.put_multi(to_put)
-
-        if not self.valid_nip05 or self.valid_nip05 != self.nip_05():
+        if not nip05 or nip05 != self.valid_nip05:
             return 'no-nip05'
 
         return super().status
@@ -462,10 +437,36 @@ class Nostr(User, Protocol):
             if profile and relays:
                 break
 
-        # re-check NIP-05 in status() before the tx since it's a network fetch
-        self.status
-        self.update(obj_key=self.obj_key, relays=self.relays,
-                    valid_nip05=self.valid_nip05)
+        self.update_profile(self.obj, relays=self.relays)
+
+    def update_profile(self, obj, **props):
+        """Also resolves the profile's NIP-05 id and sets :attr:`valid_nip05`.
+
+        Only makes a network request if the NIP-05 id has changed since we last
+        verified it. If it's valid, unsets it on any other users that have it.
+        """
+        self.obj = obj
+        nip05 = self.nip_05()
+        valid_nip05 = self.valid_nip05
+
+        if obj and obj.as1 and nip05 != valid_nip05:
+            valid_nip05 = None
+            try:
+                if nip05 and nip05_to_npub(nip05) == self.npub():
+                    logger.info(f'resolved valid NIP-05 {nip05} for {self.key}')
+                    valid_nip05 = nip05
+            except BaseException as e:
+                code, _ = util.interpret_http_exception(e)
+                if not code:
+                    logger.info(e)
+
+            if valid_nip05:
+                for other in Nostr.query(Nostr.valid_nip05 == nip05).fetch():
+                    if other.key != self.key:
+                        logger.info(f'removing NIP-05 {nip05} from {other.key}')
+                        other.update(valid_nip05=None)
+
+        super().update_profile(obj, valid_nip05=valid_nip05, **props)
 
     @classmethod
     def set_username(to_cls, user, username):
