@@ -22,7 +22,7 @@ import urllib.parse
 
 import arroba.server
 from arroba import permissions
-from authlib.oauth2 import cimd, rfc7523, rfc9126, rfc9207, rfc9449
+from authlib.oauth2 import cimd, rfc7523, rfc7636, rfc9126, rfc9207, rfc9449
 from authlib.oauth2.multiple_response_types import MultipleResponseTypes
 from authlib.oauth2.rfc6749 import (
     InvalidClientError,
@@ -32,7 +32,6 @@ from authlib.oauth2.rfc6749 import (
     TokenMixin,
 )
 from authlib.oauth2.rfc6749.grants import RefreshTokenGrant as BaseRefreshTokenGrant
-from authlib.oauth2.rfc7636 import CodeChallenge
 from authlib.oauth2.rfc8414 import AuthorizationServerMetadata
 from flask import g, redirect, request
 from google.cloud.ndb.key import Key
@@ -488,6 +487,17 @@ class RefreshTokenGrant(BaseRefreshTokenGrant):
             raise InvalidGrantError('Refresh token was already used')
 
 
+class CodeChallenge(rfc7636.CodeChallenge):
+    """ATProto requires PKCE, always, with S256.
+
+    https://atproto.com/specs/oauth#authorization-requests
+    """
+    SUPPORTED_CODE_CHALLENGE_METHOD = ['S256']
+
+    def is_code_challenge_required(self, request):
+        return True
+
+
 class JWTClientAuth(rfc7523.JWTBearerClientAssertion):
     """``private_key_jwt`` auth for confidential clients.
 
@@ -529,7 +539,7 @@ class JWTClientAuth(rfc7523.JWTBearerClientAssertion):
         g.client_assertion = (claims, jti)
         return not oauth_server.used(claims['sub'], jti)
 
-    def resolve_client_public_key(self, client, headers=None):
+    def resolve_client_jwks(self, client):
         """Returns the keys from the client's metadata document."""
         metadata = client.client_metadata
         if jwks := metadata.get('jwks'):
@@ -632,8 +642,7 @@ server = oauth_server.JsonAwareAuthorizationServer(
 
 par_endpoint = PushedAuthorizationEndpoint(server)
 server.register_endpoint(par_endpoint)
-# ATProto requires PKCE, always, with S256
-server.register_grant(AuthorizationCodeGrant, [CodeChallenge(required=True)])
+server.register_grant(AuthorizationCodeGrant, [CodeChallenge()])
 server.register_grant(RefreshTokenGrant)
 server.register_extension(PushedAuthorizationRequest())
 # allow_loopback is whether to fetch client metadata documents from loopback

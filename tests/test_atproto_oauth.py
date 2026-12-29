@@ -244,6 +244,20 @@ class ATProtoOAuthTest(TestCase):
         self.assertEqual(201, resp.status_code, resp.get_data(as_text=True))
         self.assertTrue(resp.json['request_uri'])
 
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CLIENT_METADATA)))
+    def test_pkce_requires_s256(self, _):
+        # a missing code_challenge_method means plain
+        for method in 'plain', '':
+            with self.subTest(method=method):
+                resp = self.par(code_challenge=CODE_VERIFIER,
+                                code_challenge_method=method)
+                self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+                self.assertEqual({
+                    'error': 'invalid_request',
+                    'error_description': "Unsupported 'code_challenge_method'",
+                }, resp.json)
+
     def test_json_body_not_object(self):
         for path in '/oauth/atproto/par', '/oauth/atproto/token':
             for body in ['x'], 'x', 5, True:
@@ -973,6 +987,20 @@ app.example
             client_assertion=self.client_assertion(exp=None, iat=None))
         self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('invalid_client', resp.json['error'])
+
+    @patch.object(util.session, 'get',
+                  return_value=requests_response(json_dumps(CONFIDENTIAL_METADATA)))
+    def test_confidential_client_requires_pkce(self, _):
+        resp = self.par(
+            client_id=CONFIDENTIAL_CLIENT_ID,
+            client_assertion_type='urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+            client_assertion=self.client_assertion(),
+            code_challenge='', code_challenge_method='')
+        self.assertEqual(400, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual({
+            'error': 'invalid_request',
+            'error_description': "Missing 'code_challenge'",
+        }, resp.json)
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response(json_dumps(CONFIDENTIAL_JWKS_URI_METADATA)),

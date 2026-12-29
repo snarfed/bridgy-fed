@@ -9,6 +9,7 @@ import secrets
 import time
 from urllib.parse import urlparse
 
+from authlib.oauth2 import rfc7636
 from authlib.oauth2.rfc6749 import (
     AccessDeniedError,
     ClientMixin,
@@ -16,7 +17,7 @@ from authlib.oauth2.rfc6749 import (
     TokenMixin,
 )
 from authlib.oauth2.rfc6750 import BearerTokenValidator
-from authlib.oauth2.rfc7636 import CodeChallenge, create_s256_code_challenge
+from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from authlib.oauth2.rfc8414 import AuthorizationServerMetadata
 from flask import request
 from google.cloud.ndb.key import Key
@@ -191,6 +192,15 @@ class AuthorizationCodeGrant(oauth_server.JwtAuthorizationCodeGrant):
         return super().create_authorization_response(redirect_uri, grant_user)
 
 
+class CodeChallenge(rfc7636.CodeChallenge):
+    """Makes PKCE optional, like Mastodon does.
+
+    https://docs.joinmastodon.org/spec/oauth/#pkce
+    """
+    def is_code_challenge_required(self, request):
+        return False
+
+
 class Token(TokenMixin):
     """In-memory :class:`authlib.oauth2.rfc6749.TokenMixin`.
 
@@ -243,7 +253,8 @@ def query_client(client_id):
 
 
 def generate_bearer_token(grant_type, client, user=None, scope=None,
-                          expires_in=None, include_refresh_token=True):
+                          expires_in=None, include_refresh_token=True,
+                          request=None):
     token = encode_jwt({
         # https://datatracker.ietf.org/doc/html/rfc7519#section-5.1
         'typ': TOKEN_TYP,
@@ -266,7 +277,7 @@ server = oauth_server.JsonAwareAuthorizationServer(
     # noop; our tokens are self-contained, not stored
     save_token=lambda token, request: None)
 server.register_token_generator('default', generate_bearer_token)
-server.register_grant(AuthorizationCodeGrant, [CodeChallenge(required=False)])
+server.register_grant(AuthorizationCodeGrant, [CodeChallenge()])
 
 require_oauth = oauth_server.ResourceProtector()
 require_oauth.register_token_validator(BearerValidator())
