@@ -45,7 +45,6 @@ from webutil.util import (
     add,
     domain_from_link,
     fragmentless,
-    interpret_http_exception,
     json_dumps,
     json_loads,
 )
@@ -281,7 +280,7 @@ class ActivityPub(User, Protocol):
     ''
 
     webfinger_addr = ndb.StringProperty()
-    """Populated by :meth:`reload_profile`."""
+    """Populated by :meth:`update_profile`."""
 
     @property
     def REQUIRES_AVATAR(self):
@@ -338,24 +337,25 @@ class ActivityPub(User, Protocol):
 
         return super().status
 
-    def reload_profile(self, **kwargs):
-        """Reloads this user's AP actor, then resolves their webfinger subject.
+    def update_profile(self, obj, **props):
+        """Also resolves this user's webfinger subject and verified domain.
 
-        1. load AP actor
-        2. fetch Webfinger with preferredUsername
-        3. re-fetch Webfinger with subject from first Webfinger
-        4. if a profile URL is a top-level URL (ie home page), check that it serves
+        1. fetch Webfinger with preferredUsername
+        2. re-fetch Webfinger with subject from first Webfinger
+        3. if a profile URL is a top-level URL (ie home page), check that it serves
            this AP user, and if so, set verified_domain
 
         https://www.w3.org/community/reports/socialcg/CG-FINAL-apwf-20240608/#reverse-discovery
         https://correct.webfinger-canary.fietkau.software/#developers
         """
-        super().reload_profile(**kwargs)
+        # these determine self.handle
+        self.obj = obj
+        self.webfinger_addr = None
 
         # webfinger
-        self.webfinger_addr = None
-        if self.handle:
-            if profile := webfinger.fetch(self.handle):
+        webfinger_addr = None
+        try:
+            if self.handle and (profile := webfinger.fetch(self.handle)):
                 if subject := profile.get('subject'):
                     addr = subject.removeprefix('acct:')
                     if profile := webfinger.fetch(addr):
@@ -363,30 +363,30 @@ class ActivityPub(User, Protocol):
                             logger.info(f'resolved webfinger subject to {subject}')
                             if not addr.startswith('@'):
                                 addr = '@' + addr
-                            self.webfinger_addr = addr
+                            webfinger_addr = addr
+        except Exception:
+            logger.info(f"Couldn't resolve webfinger for {self.key.id()}", exc_info=True)
 
         # verified domain
-        self.verified_domain = None
-        if self.obj and self.obj.as1:
-            for url in as1.object_urls(self.obj.as1):
-                if urlparse(url).path.strip('/') == '':  # home page ie path /
-                    obj = Object(id=url)
-                    try:
-                        self.fetch(obj)
-                    except Exception as e:
-                        code, _ = interpret_http_exception(e)
-                        if code:
-                            continue
-                        raise
+        verified_domain = None
+        if obj and obj.as1:
+            for url in as1.object_urls(obj.as1):
+                try:
+                    if urlparse(url).path.strip('/'):
+                        continue  # not a home page
+                    home_page = Object(id=url)
+                    self.fetch(home_page)
+                except Exception:
+                    logger.info(f"Couldn't fetch {url}", exc_info=True)
+                    continue
 
-                    if obj.key.id() == self.key.id():
-                        domain = domain_from_link(url)
-                        logger.info(f'{url} serves AP actor {self.key.id()}; setting verified_domain to {domain}')
-                        self.verified_domain = domain
-                        break
+                if home_page.key.id() == self.key.id():
+                    verified_domain = domain_from_link(url)
+                    logger.info(f'{url} serves AP actor {self.key.id()}; setting verified_domain to {verified_domain}')
+                    break
 
-        self.update(webfinger_addr=self.webfinger_addr,
-                    verified_domain=self.verified_domain)
+        super().update_profile(obj, webfinger_addr=webfinger_addr,
+                               verified_domain=verified_domain, **props)
 
     @classmethod
     def owns_id(cls, id):

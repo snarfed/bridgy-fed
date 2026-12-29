@@ -6250,6 +6250,54 @@ class ActivityPubUtilsTest(TestCase):
         self.assertIsNone(user.verified_domain)
         self.assertIsNone(user.key.get().verified_domain)
 
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({'subject': 'acct:alice@bar.com'}),
+        requests_response({'subject': 'acct:alice@bar.com'}),
+    ])
+    def test_update_profile(self, mock_get):
+        user = self.make_user('http://foo.com/user', cls=ActivityPub,
+                              webfinger_addr='@old@foo.com', verified_domain='foo.com')
+        obj = self.store_object(id='http://foo.com/user', source_protocol='activitypub',
+                                as2={
+                                    'type': 'Person',
+                                    'id': 'http://foo.com/user',
+                                    'preferredUsername': 'alice',
+                                    'url': 'https://foo.com/not-homepage',
+                                })
+        user.update_profile(obj)
+
+        user = user.key.get()
+        self.assertEqual(obj.key, user.obj_key)
+        self.assertEqual('@alice@bar.com', user.webfinger_addr)
+        self.assertEqual('@alice@bar.com', user.handle)
+        self.assertIsNone(user.verified_domain)
+        self.assertEqual(2, mock_get.call_count)
+        mock_get.assert_has_calls((
+            self.req('https://foo.com/.well-known/webfinger?resource=acct:alice@foo.com'),
+            self.req('https://bar.com/.well-known/webfinger?resource=acct:alice@bar.com'),
+        ))
+
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response(['not', 'a', 'dict']),  # webfinger
+        AssertionError('foo'),                    # home page
+    ])
+    def test_update_profile_unexpected_errors(self, mock_get):
+        user = self.make_user('http://foo.com/user', cls=ActivityPub)
+        obj = self.store_object(id='http://foo.com/user', source_protocol='activitypub',
+                                as2={
+                                    'type': 'Person',
+                                    'id': 'http://foo.com/user',
+                                    'preferredUsername': 'alice',
+                                    'url': 'https://foo.com/',
+                                })
+        user.update_profile(obj)
+
+        user = user.key.get()
+        self.assertEqual(obj.key, user.obj_key)
+        self.assertEqual('@alice@foo.com', user.handle)
+        self.assertIsNone(user.verified_domain)
+        self.assertEqual(2, mock_get.call_count)
+
     def test_server_actor_override_status(self):
         actor = self.make_user('http://inst/person', cls=ActivityPub,
                                obj_as2={'id': 'http://inst/actor'})
