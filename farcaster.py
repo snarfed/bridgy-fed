@@ -38,7 +38,7 @@ from webutil import util
 
 import ids
 from ids import IdType
-from models import Target, User
+from models import User
 from protocol import Protocol, STORE_AS1_TYPES
 
 logger = logging.getLogger(__name__)
@@ -377,11 +377,6 @@ class Farcaster(User, Protocol):
             msg = resp.messages[0].message
             hash = msg.hash if len(msgs) == 1 else None
             copy_uri = granary.farcaster.uri(msg.data.fid, hash=hash)
-
-            def set_copy(o):
-                o.remove_copies_on(to_cls)
-                o.add('copies', Target(uri=copy_uri, protocol=to_cls.LABEL))
-
-            obj.update(set_copy)
+            obj.update(lambda o: o.set_copy(to_cls, copy_uri))
 
         return True

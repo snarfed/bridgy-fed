@@ -713,11 +713,7 @@ class ATProto(User, Protocol):
 
         # don't add the copy id until the end, here, until we've fully
         # successfully created the DID, repo, etc
-        def set_copy(u):
-            u.remove_copies_on(cls)
-            u.add('copies', Target(uri=did_plc.did, protocol='atproto'))
-
-        user.update(set_copy)
+        user.update(lambda u: u.set_copy(cls, did_plc.did))
 
         # create user profile. can't include this in initial writes because
         # bluesky.to_as1 in convert fetches the pinned post, which with our

@@ -488,6 +488,18 @@ class BaseModel:
             if copy.protocol in (proto.ABBREV, proto.LABEL):
                 self.remove('copies', copy)
 
+    def set_copy(self, proto, uri):
+        """Sets the copy on a given protocol. Replaces any existing copies there.
+
+        ``proto.HAS_COPIES`` must be True.
+
+        Args:
+          proto (protocol.Protocol subclass)
+          uri (str): copy id
+        """
+        self.remove_copies_on(proto)
+        self.add('copies', Target(uri=uri, protocol=proto.LABEL))
+
     @classmethod
     def clear_get_original_cache(cls, uri):
         if fn := getattr(cls, 'GET_ORIGINAL_FN'):

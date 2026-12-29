@@ -1523,6 +1523,18 @@ class UserTest(TestCase):
         user.remove_copies_on(OtherFake)
         self.assertEqual([Target(protocol='fake', uri='fake:y')], user.copies)
 
+    def test_set_copy(self):
+        user = Fake(id='fake:x', copies=[
+            Target(protocol='other', uri='other:x'),
+            Target(protocol='efake', uri='efake:y'),
+            Target(protocol='other', uri='other:z'),
+        ])
+        user.set_copy(OtherFake, 'other:new')
+        self.assertEqual([
+            Target(protocol='efake', uri='efake:y'),
+            Target(protocol='other', uri='other:new'),
+        ], user.copies)
+
     def test_is_profile(self):
         user = Fake(id='fake:user')
 

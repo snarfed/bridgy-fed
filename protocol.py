@@ -1074,12 +1074,7 @@ class Protocol:
         if user.obj:
             if cls.HAS_COPIES:
                 profile_id = ids.profile_id(id=from_user_id, proto=cls)
-
-                def set_copy(obj):
-                    obj.remove_copies_on(cls)
-                    obj.add('copies', Target(uri=profile_id, protocol=cls.LABEL))
-
-                user.obj.update(set_copy)
+                user.obj.update(lambda obj: obj.set_copy(cls, profile_id))
 
             common.create_task(queue='receive', obj_id=user.obj_key.id(),
                                authed_as=user.key.id())

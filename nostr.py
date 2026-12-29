@@ -682,11 +682,7 @@ class Nostr(User, Protocol):
                 return False
 
         if obj.type in STORE_AS1_TYPES:
-            def set_copy(o):
-                o.remove_copies_on(to_cls)
-                o.add('copies', Target(uri='nostr:' + id, protocol=to_cls.LABEL))
-
-            obj.update(set_copy)
+            obj.update(lambda o: o.set_copy(to_cls, 'nostr:' + id))
 
         return True
 
