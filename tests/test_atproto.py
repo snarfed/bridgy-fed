@@ -2585,6 +2585,19 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
             'address': 'http://wal/let',
         }, repo.get_record('community.lexicon.payments.webMonetization', 'self'))
 
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    @patch.object(util.session, 'post', return_value=requests_response('OK'))  # create DID on PLC
+    def test_create_for_long_user_id(self, _, __):
+        """User id is longer than memcache's max key length."""
+        id = 'https://inst.example/' + 'x' * memcache.KEY_MAX_LEN
+        user = self.make_user(id=id, cls=ActivityPub, obj_as2={
+            'type': 'Person',
+            'id': id,
+            'preferredUsername': 'alice',
+        })
+        ATProto.create_for(user)
+        self.assertIsNotNone(user.key.get().get_copy(ATProto))
+
     def test_create_for_bad_handle(self):
         # underscores gets translated to dashes, trailing/leading aren't allowed
         for bad in 'fake:user_', '_fake:user':
@@ -2636,8 +2649,19 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
         profile = repo.get_record('app.bsky.actor.profile', 'self')
         self.assertIsNotNone(profile)
 
+    def store_chat_declaration_and_profile(self):
+        self.storage.commit(self.repo, [
+            Write(action=Action.CREATE, collection=record['$type'], rkey='self',
+                  record=record)
+            for record in (
+                {'$type': 'app.bsky.actor.profile'},
+                {'$type': 'chat.bsky.actor.declaration', 'allowIncoming': 'none'},
+            )
+        ])
+
     def test_create_for_already_exists_active(self):
-        self.make_user_and_repo()
+        self.make_user_and_repo(obj_as1=ACTOR_AS)
+        self.store_chat_declaration_and_profile()
         orig_seq = self.storage.sequences.last(SUBSCRIBE_REPOS_NSID)
 
         # should be a noop
@@ -2660,6 +2684,7 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
         list_.execute.return_value = {'rrsets': []}
 
         self.make_user_and_repo()
+        self.store_chat_declaration_and_profile()
         repo = self.storage.load_repo('did:plc:user')
         self.storage.deactivate_repo(repo)
 
@@ -2789,6 +2814,75 @@ Sed tortor neque, aliquet quis posuere aliquam, imperdiet sitamet odio…
 
         self.assertEqual([], user.copies)
         self.assertEqual([], user.key.get().copies)
+
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    @patch('atproto.Write', side_effect=AssertionError('nope'))
+    @patch.object(util.session, 'post', return_value=requests_response('OK'))  # create DID on PLC
+    def test_create_for_error_after_creating_repo_keeps_did(self, _, __, ___):
+        user = self.make_user(id='fake:user', cls=Fake, obj_as1=ACTOR_AS)
+
+        with self.assertRaises(AssertionError):
+            ATProto.create_for(user)
+
+        repo = AtpRepo.query().get()
+        self.assertEqual([Target(uri=repo.key.id(), protocol='atproto')],
+                         user.key.get().copies)
+
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    @patch.object(util.session, 'post')
+    def test_create_for_finishes_incomplete_setup(self, mock_post, _):
+        self.make_user_and_repo(obj_as1={
+            'objectType': 'person',
+            'displayName': 'Alice',
+        })
+
+        ATProto.create_for(self.user)
+
+        mock_post.assert_not_called()  # no new DID
+        self.assertEqual([Target(uri='did:plc:user', protocol='atproto')],
+                         self.user.key.get().copies)
+
+        repo = self.storage.load_repo('did:plc:user')
+        self.assertEqual({
+            '$type': 'chat.bsky.actor.declaration',
+            'allowIncoming': 'none',
+        }, repo.get_record('chat.bsky.actor.declaration', 'self'))
+        self.assertEqual('Alice', repo.get_record('app.bsky.actor.profile', 'self')
+                         ['displayName'])
+
+    @patch.object(tasks_client, 'create_task', return_value=Task(name='my task'))
+    @patch.object(util.session, 'post', return_value=requests_response('OK'))  # create DID on PLC
+    def test_create_for_concurrent(self, mock_post, _):
+        user = self.make_user(id='fake:user', cls=Fake, obj_as1={
+            'objectType': 'person',
+            'displayName': 'Alice',
+        })
+        other = Fake.get_by_id('fake:user', use_cache=False)
+
+        def create_other():
+            with (ndb_client.context(**common.NDB_CONTEXT_KWARGS),
+                  app.test_request_context('/')):
+                ATProto.create_for(other)
+
+        # while we're waiting for the lease, another request creates the account
+        orig_acquire = memcache.Lease.acquire
+        creates = [Thread(target=create_other)]
+
+        def acquire(lease):
+            if creates:
+                thread = creates.pop()
+                thread.start()
+                thread.join(timeout=30)
+            orig_acquire(lease)
+
+        with patch.object(memcache.Lease, 'acquire', acquire):
+            ATProto.create_for(user)
+
+        mock_post.assert_called_once()
+        repo = AtpRepo.query().get()
+        copies = [Target(uri=repo.key.id(), protocol='atproto')]
+        self.assertEqual(copies, user.copies)
+        self.assertEqual(copies, Fake.get_by_id('fake:user', use_cache=False).copies)
 
     @patch('atproto.DEBUG', new=False)
     @patch.object(google.cloud.dns.client.ManagedZone, 'changes')

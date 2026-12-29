@@ -646,8 +646,10 @@ class ATProto(User, Protocol):
     def create_for(cls, user):
         """Creates an ATProto repo and profile for a non-ATProto user.
 
-        If the repo already exists, reactivates it by emitting an #account event
-        with active: True.
+        If the repo already exists but is inactive, reactivates it by emitting an
+        #account event with active: True. If an earlier call didn't finish, eg
+        because it crashed after creating the repo, creates the records that are
+        missing.
 
         Args:
           user (models.User)
@@ -660,72 +662,90 @@ class ATProto(User, Protocol):
 
         handle = user.handle_as('atproto')
 
-        if copy_did := user.get_copy(ATProto):
-            # already bridged and inactive
-            repo = arroba.server.storage.load_repo(copy_did)
-            if not repo.status:
-                # already active; noop
-                return
-            elif repo.status == TOMBSTONED:
-                # tombstoned repos can't be reactivated, have to wipe and start fresh
-                user.remove_copies_on(cls)
-                if user.obj:
-                    user.obj.update(copies=[])
-                # fall through to create new DID, repo
-            else:
-                # deactivated or deleted
-                arroba.server.storage.activate_repo(repo)
-                common.create_task(queue='atproto-commit')
-                if handle.endswith(SUPERDOMAIN):
-                    cls.set_dns(handle=handle, did=copy_did)
-                return
-
-        # create new DID
         # PDS URL shouldn't include trailing slash!
         # https://atproto.com/specs/did#did-documents
         pds_url = domains.host_url().rstrip('/') if DEBUG else cls.DEFAULT_TARGET
-        logger.info(f'Creating new did:plc for {user.key.id()} {handle} {pds_url}')
-        did_plc = did.create_plc(handle, pds_url=pds_url, post_fn=util.requests_post,
-                                 also_known_as=user.all_ids(except_=cls))
 
-        Object.get_or_create(did_plc.did, raw=did_plc.doc, authed_as=did_plc)
-        cls.set_dns(handle=handle, did=did_plc.did)
+        # concurrent calls would each create a DID and repo, and could leave the
+        # handle pointing at the wrong one. the expiration needs to be shorter than
+        # the receive queue's retries, in case we die while holding the lease.
+        with memcache.Lease(memcache.memcache,
+                            memcache.key(f'atproto-create-{user.key.id()}'),
+                            expiration=timedelta(minutes=2), retries=60,
+                            initial_retry_delay=timedelta(seconds=1)):
+            # another call may have created the repo since we loaded user
+            if stored := user.key.get(use_cache=False, use_global_cache=False):
+                user.copies = stored.copies
 
-        # fetch user profile. (we store it later, at the end of this method)
-        if not user.obj or not user.obj.as1:
-            user.reload_profile()
+            repo = None
+            if copy_did := user.get_copy(ATProto):
+                repo = arroba.server.storage.load_repo(copy_did)
+                if repo.status == TOMBSTONED:
+                    # tombstoned repos can't be reactivated, have to wipe and start fresh
+                    user.remove_copies_on(cls)
+                    if user.obj:
+                        user.obj.update(copies=[])
+                    repo = None
+                elif repo.status:
+                    # deactivated or deleted
+                    arroba.server.storage.activate_repo(repo)
+                    common.create_task(queue='atproto-commit')
+                    if handle.endswith(SUPERDOMAIN):
+                        cls.set_dns(handle=handle, did=copy_did)
 
-        # create repo
-        repo = Repo.create(arroba.server.storage, did_plc.did, handle=handle,
-                           callback=repo_callback, signing_key=did_plc.signing_key,
-                           rotation_key=did_plc.rotation_key)
+            if repo:
+                repo.callback = repo_callback
+            else:
+                # create new DID
+                logger.info(f'Creating new did:plc for {user.key.id()} {handle} {pds_url}')
+                did_plc = did.create_plc(handle, pds_url=pds_url,
+                                         post_fn=util.requests_post,
+                                         also_known_as=user.all_ids(except_=cls))
 
-        # create chat declaration
-        logger.info(f'Storing ATProto chat declaration record')
-        chat_declaration = {
-            "$type" : "chat.bsky.actor.declaration",
-            "allowIncoming" : "none",
-        }
-        initial_writes = [Write(action=Action.CREATE, record=chat_declaration,
-                                collection='chat.bsky.actor.declaration', rkey='self')]
-        arroba.server.storage.commit(repo, initial_writes)
+                Object.get_or_create(did_plc.did, raw=did_plc.doc, authed_as=did_plc)
+                cls.set_dns(handle=handle, did=did_plc.did)
 
-        # don't add the copy id until the end, here, until we've fully
-        # successfully created the DID, repo, etc
-        user.update(lambda u: u.set_copy(cls, did_plc.did))
+                # fetch user profile. (we store it later, at the end of this method)
+                if not user.obj or not user.obj.as1:
+                    user.reload_profile()
 
-        # create user profile. can't include this in initial writes because
-        # bluesky.to_as1 in convert fetches the pinned post, which with our
-        # DatastoreClient looks it up as an ATProto record in the repo.
-        if user.obj and user.obj.as1:
-            create_profile = Object(our_as1={
-                'objectType': 'activity',
-                'verb': 'post',
-                'actor': user.key.id(),
-                'object': user.obj.as1,
-            }, source_protocol=user.LABEL)
-            if not cls.send(create_profile, pds_url, from_user=user):
-                logger.warning(f"couldn't create profile {user.obj_key.id()}")
+                # create repo
+                repo = Repo.create(arroba.server.storage, did_plc.did,
+                                   handle=handle,
+                                   callback=repo_callback,
+                                   signing_key=did_plc.signing_key,
+                                   rotation_key=did_plc.rotation_key)
+
+                # Repo.create announces the DID and handle publicly, so store the DID
+                # right away. if we die after this, the next call picks up from here
+                # instead of creating another DID with the same handle.
+                user.update(lambda u: u.set_copy(cls, did_plc.did))
+
+            # create chat declaration
+            if not repo.get_record('chat.bsky.actor.declaration', 'self'):
+                logger.info(f'Storing ATProto chat declaration record')
+                chat_declaration = {
+                    "$type" : "chat.bsky.actor.declaration",
+                    "allowIncoming" : "none",
+                }
+                arroba.server.storage.commit(repo, [
+                    Write(action=Action.CREATE, record=chat_declaration,
+                          collection='chat.bsky.actor.declaration', rkey='self'),
+                ])
+
+            # create user profile. can't include this in initial writes because
+            # bluesky.to_as1 in convert fetches the pinned post, which with our
+            # DatastoreClient looks it up as an ATProto record in the repo.
+            if (user.obj and user.obj.as1
+                    and not repo.get_record('app.bsky.actor.profile', 'self')):
+                create_profile = Object(our_as1={
+                    'objectType': 'activity',
+                    'verb': 'post',
+                    'actor': user.key.id(),
+                    'object': user.obj.as1,
+                }, source_protocol=user.LABEL)
+                if not cls.send(create_profile, pds_url, from_user=user):
+                    logger.warning(f"couldn't create profile {user.obj_key.id()}")
 
     @classmethod
     def set_dns(cls, handle, did):
