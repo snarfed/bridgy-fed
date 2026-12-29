@@ -2178,6 +2178,12 @@ class ObjectTest(TestCase):
         obj = Object(our_as1={'foo': 'bar'}, extra_as1={'@context': [{'d': 'e'}]})
         self.assertEqual({'foo': 'bar', '@context': [{'d': 'e'}]}, obj.as1)
 
+    def test_as1_extra_as1_merges_alsoKnownAs(self):
+        obj = Object(our_as1={'alsoKnownAs': ['http://a', 'http://b']},
+                     extra_as1={'alsoKnownAs': ['http://b', 'http://c']})
+        self.assertEqual({'alsoKnownAs': ['http://a', 'http://b', 'http://c']},
+                         obj.as1)
+
     def test_as1_from_as2_extra_as1(self):
         obj = Object(as2={'foo': 'bar'}, extra_as1={'x': 'y'})
         self.assertEqual({'foo': 'bar', 'x': 'y'}, obj.as1)

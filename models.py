@@ -1874,19 +1874,19 @@ class Object(BaseModel, StringIdModel):
 
         if self.extra_as1:
             extra = copy.deepcopy(self.extra_as1)
-
-            # merge in extra urls below, eg profile links, instead of overwriting
-            urls = util.get_list(obj, 'urls') or util.get_list(obj, 'url')
-
-            context = util.get_list(obj, '@context')
-            obj.update(extra)
-            if context:
-                for val in util.get_list(extra, '@context'):
-                    util.add(context, val)
-                obj['@context'] = context
-
-            if extra_urls := util.get_list(extra, 'urls'):
-                obj['urls'] = as1.merge_urls(urls, extra_urls)
+            for field, val in extra.items():
+                if field in ('@context', 'alsoKnownAs'):
+                    # merge
+                    obj[field] = util.get_list(obj, field)
+                    for elem in util.get_list(extra, field):
+                        util.add(obj[field], elem)
+                elif field == 'urls':
+                    # normalize URLs and merge
+                    urls = util.get_list(obj, 'urls') or util.get_list(obj, 'url')
+                    obj['urls'] = as1.merge_urls(urls, util.get_list(extra, 'urls'))
+                else:
+                    # overwrite
+                    obj[field] = val
 
         # marshal to bytes instead of storing the object dict directly
         # because unmarshalling is 2-3x as fast as deepcopy, and safer
