@@ -990,10 +990,12 @@ class ActivityPub(User, Protocol):
         ret = user.deliver(move, from_user=user, to_proto=cls)
 
         # set the bridged actor's alsoKnownAs, movedTo
-        user.obj.our_as1 = user.obj.as1
-        user.obj.our_as1['movedTo'] = to_user_id
-        util.add(user.obj.our_as1.setdefault('alsoKnownAs', []), to_user_id)
-        user.obj.put()
+        def set_moved(profile):
+            profile.our_as1 = profile.as1
+            profile.our_as1['movedTo'] = to_user_id
+            util.add(profile.our_as1.setdefault('alsoKnownAs', []), to_user_id)
+
+        user.obj.update(set_moved)
 
         return ret
 
@@ -2306,14 +2308,17 @@ def handle_pin_change(activity, authed_as):
         return 'Ignored', 204
 
     logger.info(f'{type} {obj_id} to/from pinned posts {target}')
-    featured = user.obj.as2['featured'] = as1.get_object(user.obj.as2, 'featured')
-    field = 'items' if 'items' in featured else 'orderedItems'
-    items = [item for item in as1.get_ids(featured, field) if item != obj_id]
-    if type == 'Add':
-        items.insert(0, obj_id)
-    featured[field] = items
-    featured['totalItems'] = len(items)
-    user.obj.put()
+
+    def change_pin(profile):
+        featured = profile.as2['featured'] = as1.get_object(profile.as2, 'featured')
+        field = 'items' if 'items' in featured else 'orderedItems'
+        items = [item for item in as1.get_ids(featured, field) if item != obj_id]
+        if type == 'Add':
+            items.insert(0, obj_id)
+        featured[field] = items
+        featured['totalItems'] = len(items)
+
+    user.obj = user.obj.update(change_pin)
 
     # enqueue an update, not the bare profile object, so that it gets a unique
     # id and doesn't get de-duped

@@ -361,6 +361,24 @@ class ProtocolTest(TestCase):
         self.assertFalse(loaded.new)
         self.assertEqual(['fake:foo'], Fake.fetched)
 
+    def test_load_remote_true_keeps_other_changes(self):
+        obj = self.store_object(id='fake:foo', our_as1={'content': 'stored'},
+                                source_protocol='fake')
+        # another request changes this object while we're fetching it
+        other = {
+            'copies': [Target(uri='other:foo', protocol='other')],
+            'extra_as1': {'x': 'y'},
+            'notify': [self.user.key],
+        }
+        self.modify_elsewhere(obj, **other)
+
+        Fake.fetchable['fake:foo'] = {'content': 'new', 'author': 'fake:alice'}
+        Fake.load('fake:foo', remote=True)
+        self.assert_object('fake:foo', source_protocol='fake', our_as1={
+            'content': 'new',
+            'author': 'fake:alice',
+        }, **other)
+
     def test_load_remote_true_local_false(self):
         Fake.fetchable['fake:foo'] = our_as1={'x': 'y'}
 
@@ -455,7 +473,7 @@ class ProtocolTest(TestCase):
 
         Fake.fetchable['fake:foo'] = {'foo': 'bar', 'author': 'fake:alice'}
         Fake.load('fake:foo', local=False)
-        self.assert_object('fake:foo', source_protocol='fake',
+        self.assert_object('fake:foo', source_protocol='fake', users=[self.user.key],
                            our_as1={'foo': 'bar', 'author': 'fake:alice'})
         self.assertEqual(['fake:foo'], Fake.fetched)
 

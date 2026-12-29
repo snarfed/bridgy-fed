@@ -983,9 +983,9 @@ def poll_feed(user, feed_url, rel_type):
         activities = microformats2.html_hfeed_to_as1(resp, implied=False)
         if not activities:
             # has-h-feed is set in Web.fetch
-            if user.obj.mf2.pop('has-h-feed', None):
+            if user.obj.mf2.get('has-h-feed'):
                 logger.info('Home page no longer has an h-feed with entries')
-                user.obj.put()
+                user.obj.update(lambda obj: obj.mf2.pop('has-h-feed', None))
             raise ValueError(f'No h-feed with entries in {feed_url}')
     elif type == 'atom' or (type == 'xml' and rel_type == 'atom'):
         activities = atom.atom_to_activities(resp.text)

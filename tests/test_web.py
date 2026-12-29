@@ -2631,6 +2631,26 @@ class WebTest(TestCase):
         mock_create_task.assert_not_called()
 
     @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_poll_feed_hfeed_gone_keeps_other_changes_to_profile(self, _, mock_get, __):
+        common.RUN_TASKS_INLINE = False
+        self.user.obj.mf2 = ACTOR_MF2_HFEED
+        self.user.obj.put()
+
+        # another request changes the profile while we're fetching the feed
+        copies = [Target(uri='fake:foo', protocol='fake')]
+        def get(*args, **kwargs):
+            self.modify_elsewhere(self.user.obj, copies=copies)
+            return ACTOR_HTML_RESP
+
+        mock_get.side_effect = get
+        got = self.post('/queue/poll-feed', data={'domain': 'user.com'})
+        self.assertEqual(204, got.status_code)
+
+        stored = self.user.obj_key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual(copies, stored.copies)
+        self.assertEqual(ACTOR_MF2, stored.mf2)
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
     def test_poll_feed_mf2_html_link_no_hfeed(self, mock_create_task, mock_get, _):
         common.RUN_TASKS_INLINE = False
         self.user.obj.mf2 = {

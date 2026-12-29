@@ -1018,6 +1018,38 @@ class ActivityPubTest(TestCase):
         ], [])
 
     @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_handle_pin_change_keeps_other_changes(self, *_):
+        common.RUN_TASKS_INLINE = False
+        featured = {
+            'id': 'https://mas.to/users/foo/collections/featured',
+            'type': 'OrderedCollection',
+            'totalItems': 0,
+            'orderedItems': [],
+        }
+        user = self.make_user(ACTOR['id'], cls=ActivityPub, obj_as2={
+            **ACTOR,
+            'featured': featured,
+        })
+        copies = [Target(uri='fake:foo', protocol='fake')]
+        self.modify_elsewhere(user.obj, copies=copies)
+
+        with self.request_context:
+            activitypub.handle_pin_change({
+                'type': 'Add',
+                'actor': ACTOR['id'],
+                'object': 'https://mas.to/users/foo/statuses/1',
+                'target': featured['id'],
+            }, authed_as=ACTOR['id'])
+
+        stored = user.obj_key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual(copies, stored.copies)
+        self.assertEqual({
+            **featured,
+            'totalItems': 1,
+            'orderedItems': ['https://mas.to/users/foo/statuses/1'],
+        }, stored.as2['featured'])
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
     def test_inbox_update_actor_hydrates_featured(self, mock_create_task, _,
                                                    mock_get, __):
         common.RUN_TASKS_INLINE = False
@@ -2954,7 +2986,6 @@ class ActivityPubTest(TestCase):
 
         mock_get.side_effect = [
             actor,
-            actor,
             self.as2_resp(NOTE),
             self.as2_resp(NOTE),
             self.as2_resp(NOTE),
@@ -3747,6 +3778,23 @@ class ActivityPubTest(TestCase):
         obj_as1 = self.user.obj_key.get().as1
         self.assertEqual('http://in.st/to', obj_as1['movedTo'])
         self.assertIn('http://in.st/to', obj_as1['alsoKnownAs'])
+
+    def test_migrate_out_keeps_other_changes_to_profile(self, _, mock_get, mock_post):
+        mock_get.return_value = self.as2_resp({
+            **ACTOR,
+            'id': 'http://in.st/to',
+            'alsoKnownAs': ['http://localhost/user.com'],
+        })
+        mock_post.return_value = requests_response()
+
+        copies = [Target(uri='fake:foo', protocol='fake')]
+        self.modify_elsewhere(self.user.obj, copies=copies)
+
+        ActivityPub.migrate_out(self.user, 'http://in.st/to')
+
+        stored = self.user.obj_key.get(use_cache=False, use_global_cache=False)
+        self.assertEqual(copies, stored.copies)
+        self.assertEqual('http://in.st/to', stored.as1['movedTo'])
 
     def test_migrate_out_bad_user_id(self, *_):
         with self.assertRaises(ValueError):

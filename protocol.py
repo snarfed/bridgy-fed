@@ -2716,7 +2716,10 @@ Hi! You <a href="{inner_obj_as1.get('url') or inner_obj_id}">recently {verb}</a>
             logger.info(f'Not storing {obj.key.id()} , {obj.type} has no owner')
             return obj
 
-        obj.put()
+        # only write the properties that fetches populate
+        obj.update(**{prop: getattr(obj, prop) for prop in (
+            'as2', 'bsky', 'csv', 'farcaster', 'is_csv', 'mf2', 'nostr', 'our_as1',
+            'raw', 'source_protocol')})
         return obj
 
     @classmethod
