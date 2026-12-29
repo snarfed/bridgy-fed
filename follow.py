@@ -42,8 +42,10 @@ def remote_follow():
         error(f'No {cls.LABEL} user found for {id}')
 
     addr = request.values['address']
-    resp = webfinger.fetch(addr)
-    if resp is None:
+    try:
+        resp = webfinger.fetch(addr)
+    except (OSError, ValueError) as e:  # OSError includes RequestException
+        flash(f"Couldn't fetch {addr}: {e}")
         return redirect(user.user_page_path())
 
     for link in resp.get('links', []):

@@ -354,24 +354,22 @@ class ActivityPub(User, Protocol):
         self.webfinger_addr = None
 
         # webfinger
-        webfinger_addr = None
-        try:
-            if self.handle and (profile := webfinger.fetch(self.handle)):
-                if subject := profile.get('subject'):
-                    addr = subject.removeprefix('acct:')
-                    if profile := webfinger.fetch(addr):
-                        # check that it links back to this user, otherwise anyone
-                        # could claim anyone else's address
-                        links_back = any(link.get('rel') == 'self'
-                                         and link.get('href') == self.key.id()
-                                         for link in profile.get('links') or [])
-                        if subject == profile.get('subject') and links_back:
-                            logger.info(f'resolved webfinger subject to {subject}')
-                            if not addr.startswith('@'):
-                                addr = '@' + addr
-                            webfinger_addr = addr
-        except Exception:
-            logger.info(f"Couldn't resolve webfinger for {self.key.id()}", exc_info=True)
+        webfinger_addr = subject = profile = None
+        if self.handle:
+            try:
+                if subject := webfinger.fetch(self.handle).get('subject'):
+                    profile = webfinger.fetch(subject.removeprefix('acct:'))
+            except (OSError, ValueError):  # OSError includes RequestException
+                logger.info(f"Couldn't resolve webfinger for {self.key.id()}",
+                            exc_info=True)
+
+        if profile and profile.get('subject') == subject:
+            # check that it links back to this user, otherwise anyone could claim
+            # anyone else's address
+            if any(link.get('rel') == 'self' and link.get('href') == self.key.id()
+                   for link in profile.get('links') or []):
+                logger.info(f'resolved webfinger subject to {subject}')
+                webfinger_addr = '@' + subject.removeprefix('acct:').removeprefix('@')
 
         # verified domain
         verified_domain = None

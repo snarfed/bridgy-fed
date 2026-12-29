@@ -3,12 +3,14 @@ import copy
 from unittest.mock import patch
 import urllib.parse
 
+from flask import get_flashed_messages
 from granary.as2 import CONTENT_TYPE, CONTENT_TYPE_LD_PROFILE
 from granary.nostr import KIND_PROFILE
 from granary.tests.test_bluesky import ACTOR_PROFILE_BSKY
 from granary.tests.test_nostr import ID, NPUB, PUBKEY, PUBKEY_URI
 from webutil import util
 from webutil.testutil import requests_response
+import requests
 
 # import first so that Fake is defined before URL routes are registered
 from .testutil import ExplicitFake, Fake, TestCase
@@ -609,6 +611,34 @@ class WebfingerTest(TestCase):
         self.assertEqual(WEBFINGER, fetch('@français@aŭtomato.swf.pub'))
         self.assert_req(mock_get, 'https://xn--atomato-htb.swf.pub/.well-known/webfinger?resource=acct:français@xn--atomato-htb.swf.pub')
 
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response(status=404),
+        requests_response(status=500),
+        requests.ConnectionError('nope'),
+        requests_response('<html>not json</html>'),
+        requests_response(['not', 'a', 'dict']),
+    ])
+    def test_fetch_error(self, _):
+        # different addresses because fetch caches responses
+        for addr, expected in (
+            ('@a@bar', requests.HTTPError),
+            ('@b@bar', requests.HTTPError),
+            ('@c@bar', requests.ConnectionError),
+            ('@d@bar', ValueError),
+            ('@e@bar', ValueError),
+        ):
+            with self.subTest(addr=addr), self.assertRaises(expected):
+                fetch(addr)
+
+        self.assertEqual([], get_flashed_messages())
+
+    @patch.object(util.session, 'get')
+    def test_fetch_bad_address(self, mock_get):
+        with self.assertRaises(ValueError):
+            fetch('foo')
+
+        mock_get.assert_not_called()
+
     @patch.object(util.session, 'get', return_value=requests_response(WEBFINGER))
     def test_fetch_actor_url(self, mock_get):
         self.assertEqual('http://localhost/user.com', fetch_actor_url('@foo@bar'))
@@ -620,3 +650,9 @@ class WebfingerTest(TestCase):
         self.assertIsNone(fetch_actor_url('@foo@bar'))
         self.assert_req(mock_get,
                         'https://bar/.well-known/webfinger?resource=acct:foo@bar')
+
+    @patch.object(util.session, 'get', side_effect=requests.ConnectionError('nope'))
+    def test_fetch_actor_url_error(self, _):
+        self.assertIsNone(fetch_actor_url('@foo@bar'))
+        self.assertEqual(['Couldn&#39;t fetch @foo@bar: nope'],
+                         get_flashed_messages())

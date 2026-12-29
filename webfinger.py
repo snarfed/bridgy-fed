@@ -14,7 +14,6 @@ from granary import as1, as2
 from webutil import flask_util, util
 from webutil.flask_util import error, flash, Found
 from webutil.util import json_dumps, json_loads
-from requests import RequestException
 
 import activitypub
 import common
@@ -239,17 +238,17 @@ def load_user(addr, allow_opt_out=False):
 def fetch(addr):
     """Fetches and returns an address's WebFinger data.
 
-    On failure, flashes a message and returns None.
-
-    TODO: switch to raising exceptions instead of flashing messages and
-    returning None
-
     Args:
       addr (str): a Webfinger-compatible address, eg ``@x@y``, ``acct:x@y``, or
         ``https://x/y``
 
     Returns:
-      dict: fetched WebFinger data, or None on error
+      dict: fetched WebFinger data
+
+    Raises:
+      ValueError: if ``addr`` isn't a valid address or the response isn't a JSON
+        object
+      requests.RequestException: if the request fails or returns an HTTP error
     """
     addr = addr.strip().strip('@')
     split = addr.split('@')
@@ -261,32 +260,16 @@ def fetch(addr):
         addr_domain = util.domain_from_link(addr, minimize=False)
         resource = addr
     else:
-        flash('Enter a fediverse address in @user@domain.social format')
-        return None
+        raise ValueError('Address should be in @user@domain.social format')
 
-    try:
-        resp = util.requests_get(
-            f'https://{addr_domain}/.well-known/webfinger?resource={resource}',
-            cache=True)
-    except RequestException as e:
-        flash(f"Couldn't fetch {addr}: {e}")
-        return None
-    except BaseException as e:
-        if util.is_connection_failure(e):
-            flash(f"Couldn't connect to {addr_domain}")
-            return None
-        raise
+    resp = util.requests_get(
+        f'https://{addr_domain}/.well-known/webfinger?resource={resource}',
+        cache=True)
+    resp.raise_for_status()
 
-    if not resp.ok:
-        flash(f'WebFinger on {addr_domain} returned HTTP {resp.status_code}')
-        return None
-
-    try:
-        data = resp.json()
-    except ValueError as e:
-        logger.warning(f'Got {e}', exc_info=True)
-        flash(f'WebFinger on {addr_domain} returned non-JSON')
-        return None
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError(f'Expected JSON object, got {type(data).__name__}')
 
     logger.debug(f'Got WebFinger for {addr}')
     return data
@@ -304,8 +287,10 @@ def fetch_actor_url(addr):
     Returns:
       str: ActivityPub actor URL, or None on error or not found
     """
-    data = fetch(addr)
-    if not data:
+    try:
+        data = fetch(addr)
+    except (OSError, ValueError) as e:  # OSError includes RequestException
+        flash(f"Couldn't fetch {addr}: {e}")
         return None
 
     for link in data.get('links', []):

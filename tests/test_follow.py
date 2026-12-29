@@ -117,7 +117,7 @@ class RemoteFollowTest(TestCase):
         # https://console.cloud.google.com/errors/detail/CPn404XJ2rC6rAE;locations=global;time=P30D?project=bridgy-federated&inv=1&invt=Ab42rw
         mock_get.side_effect = requests.exceptions.InvalidURL('URL is baaad')
         got = self.client.post('/remote-follow?address=@x@.y&id=user.com&protocol=web')
-        self.assertEqual(["Couldn&#39;t fetch x@.y: URL is baaad"], get_flashed_messages())
+        self.assertEqual(["Couldn&#39;t fetch @x@.y: URL is baaad"], get_flashed_messages())
         self.assertEqual(302, got.status_code)
         self.assertEqual('/web/user.com', got.headers['Location'])
 
@@ -414,7 +414,7 @@ class FollowTest(TestCase):
                                base_url='https://fed.brid.gy/')
 
         self.assertEqual([
-            "Couldn&#39;t fetch foo@.x: URL has an invalid label.",
+            "Couldn&#39;t fetch @foo@.x: URL has an invalid label.",
             "Couldn&#39;t find @foo@.x",
         ], get_flashed_messages())
         self.assertEqual(302, resp.status_code)

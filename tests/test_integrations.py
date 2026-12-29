@@ -5478,7 +5478,8 @@ class IntegrationTests(TestCase):
             },
         }, ignore=['@context', 'to'])
 
-    def test_activitypub_profile_update_to_nostr(self):
+    @patch.object(util.session, 'get', return_value=requests_response(status=404))  # webfinger
+    def test_activitypub_profile_update_to_nostr(self, _):
         """ActivityPub user bridged to Nostr updates their profile.
 
         ActivityPub user https://inst/alice
@@ -6401,7 +6402,8 @@ type: MESSAGE_TYPE_CAST_ADD
 cast_add_body { text: "Hello from ATProto!" }
 """, fid=123)])
 
-    def test_activitypub_profile_update_to_farcaster(self):
+    @patch.object(util.session, 'get', return_value=requests_response(status=404))  # webfinger
+    def test_activitypub_profile_update_to_farcaster(self, _):
         """ActivityPub user bridged to Farcaster updates their profile.
 
         ActivityPub user https://inst/alice (Farcaster fid 123)
