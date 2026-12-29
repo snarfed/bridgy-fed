@@ -6124,7 +6124,14 @@ class ActivityPubUtilsTest(TestCase):
             'preferredUsername': 'alice',
         }),
         requests_response({'subject': 'acct:ms-alice@bar.com'}),
-        requests_response({'subject': 'acct:ms-alice@bar.com'}),
+        requests_response({
+            'subject': 'acct:ms-alice@bar.com',
+            'links': [{
+                'rel': 'self',
+                'type': 'application/activity+json',
+                'href': 'http://foo.com/user',
+            }],
+        }),
     ])
     def test_reload_profile_resolve_webfinger_subject(self, mock_get):
         user = self.make_user('http://foo.com/user', cls=ActivityPub)
@@ -6176,7 +6183,14 @@ class ActivityPubUtilsTest(TestCase):
             'preferredUsername': 'alice',
         }),
         requests_response({'subject': 'acct:ms-alice@bar.com'}),
-        requests_response({'subject': 'acct:different-subject@baz.com'}),
+        requests_response({
+            'subject': 'acct:different-subject@baz.com',
+            'links': [{
+                'rel': 'self',
+                'type': 'application/activity+json',
+                'href': 'http://foo.com/user',
+            }],
+        }),
     ])
     def test_reload_profile_second_webfinger_subject_mismatch(self, mock_get):
         """If the second webfinger call returns a different subject, we should abort."""
@@ -6252,7 +6266,14 @@ class ActivityPubUtilsTest(TestCase):
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response({'subject': 'acct:alice@bar.com'}),
-        requests_response({'subject': 'acct:alice@bar.com'}),
+        requests_response({
+            'subject': 'acct:alice@bar.com',
+            'links': [{
+                'rel': 'self',
+                'type': 'application/activity+json',
+                'href': 'http://foo.com/user',
+            }],
+        }),
     ])
     def test_update_profile(self, mock_get):
         user = self.make_user('http://foo.com/user', cls=ActivityPub,
@@ -6276,6 +6297,31 @@ class ActivityPubUtilsTest(TestCase):
             self.req('https://foo.com/.well-known/webfinger?resource=acct:alice@foo.com'),
             self.req('https://bar.com/.well-known/webfinger?resource=acct:alice@bar.com'),
         ))
+
+    @patch.object(util.session, 'get')
+    def test_update_profile_webfinger_doesnt_link_back(self, mock_get):
+        user = self.make_user('http://foo.com/eve', cls=ActivityPub)
+        obj = self.store_object(id='http://foo.com/eve', source_protocol='activitypub',
+                                as2={
+                                    'type': 'Person',
+                                    'id': 'http://foo.com/eve',
+                                    'preferredUsername': 'eve',
+                                })
+
+        for links in (
+                None,
+                [],
+                [{'rel': 'self', 'href': 'http://bar.com/alice'}],
+                [{'rel': 'other', 'href': 'http://foo.com/eve'}],
+        ):
+            with self.subTest(links=links):
+                mock_get.side_effect = [
+                    requests_response({'subject': 'acct:alice@bar.com'}),
+                    requests_response({'subject': 'acct:alice@bar.com', 'links': links}),
+                ]
+                user.update_profile(obj)
+                self.assertIsNone(user.key.get().webfinger_addr)
+                self.assertEqual('@eve@foo.com', user.key.get().handle)
 
     @patch.object(util.session, 'get', side_effect=[
         requests_response(['not', 'a', 'dict']),  # webfinger

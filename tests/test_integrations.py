@@ -1499,10 +1499,16 @@ class IntegrationTests(TestCase):
             actor,
             # webfingers
             requests_response({'subject': 'alice@wf.com'}),
-            requests_response({'subject': 'alice@wf.com'}),
+            requests_response({
+                'subject': 'alice@wf.com',
+                'links': [{'rel': 'self', 'href': 'https://inst/alice'}],
+            }),
             # webfingers
             requests_response({'subject': 'alice@wf.com'}),
-            requests_response({'subject': 'alice@wf.com'}),
+            requests_response({
+                'subject': 'alice@wf.com',
+                'links': [{'rel': 'self', 'href': 'https://inst/alice'}],
+            }),
             requests_response('blob', headers={'Content-Type': 'image/jpeg'}),
         ]
 

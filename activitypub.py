@@ -341,7 +341,8 @@ class ActivityPub(User, Protocol):
         """Also resolves this user's webfinger subject and verified domain.
 
         1. fetch Webfinger with preferredUsername
-        2. re-fetch Webfinger with subject from first Webfinger
+        2. re-fetch Webfinger with subject from first Webfinger, check that it links
+           back to this user
         3. if a profile URL is a top-level URL (ie home page), check that it serves
            this AP user, and if so, set verified_domain
 
@@ -359,7 +360,12 @@ class ActivityPub(User, Protocol):
                 if subject := profile.get('subject'):
                     addr = subject.removeprefix('acct:')
                     if profile := webfinger.fetch(addr):
-                        if subject == profile.get('subject'):
+                        # check that it links back to this user, otherwise anyone
+                        # could claim anyone else's address
+                        links_back = any(link.get('rel') == 'self'
+                                         and link.get('href') == self.key.id()
+                                         for link in profile.get('links') or [])
+                        if subject == profile.get('subject') and links_back:
                             logger.info(f'resolved webfinger subject to {subject}')
                             if not addr.startswith('@'):
                                 addr = '@' + addr
