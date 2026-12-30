@@ -1583,9 +1583,9 @@ class ProtocolTest(TestCase):
         }, ActivityPub.translate_ids(note))
 
     def test_translate_mention_handles(self):
-        self.make_user('fake:alice', cls=Fake)
-        self.make_user('other:bob', cls=OtherFake)
-        self.make_user('efake:eve', cls=ExplicitFake)
+        self.make_user('fake:alice', cls=Fake, enabled_protocols=['efake'])
+        self.make_user('other:bob', cls=OtherFake, enabled_protocols=['efake'])
+        self.make_user('efake:eve', cls=ExplicitFake, enabled_protocols=['fake'])
 
         content = 'Hi abc and def #and xyz!'
         obj = {
@@ -1709,6 +1709,58 @@ class ProtocolTest(TestCase):
         }
         self.assertEqual(obj_as_html, Fake.translate_mention_handles(obj_as_html))
 
+    def test_translate_mention_handles_not_enabled(self):
+        self.make_user('efake:eve', cls=ExplicitFake)
+        self.make_user('other:bob', cls=OtherFake)
+
+        self.assertEqual({
+            'content': 'Hi @eve and fake:handle:other:handle:bob!',
+            'tags': [{
+                'objectType': 'article',
+                'url': 'web:efake:eve',
+                'startIndex': 3,
+                'length': 4,
+            }, {
+                'objectType': 'mention',
+                'url': 'other:bob',
+                'displayName': 'fake:handle:other:handle:bob',
+                'startIndex': 12,
+                'length': 28,
+            }],
+        }, Fake.translate_mention_handles({
+            'content': 'Hi @eve and @bob!',
+            'tags': [{
+                'objectType': 'mention',
+                'url': 'efake:eve',
+                'startIndex': 3,
+                'length': 4,
+            }, {
+                'objectType': 'mention',
+                'url': 'other:bob',
+                'startIndex': 12,
+                'length': 4,
+            }],
+        }))
+
+    def test_translate_mention_handles_not_enabled_external_id(self):
+        self.make_user('efake:eve', cls=ExplicitFake, obj_as1={
+            'objectType': 'person',
+            'id': 'efake:eve',
+            'urls': [{'value': 'https://inst/eve', 'rel': 'alternate',
+                      'mimeType': as2.CONTENT_TYPE_LD_PROFILE}],
+        })
+
+        obj = {
+            'content': 'Hi @eve!',
+            'tags': [{
+                'objectType': 'mention',
+                'url': 'efake:eve',
+                'startIndex': 3,
+                'length': 4,
+            }],
+        }
+        self.assertEqual(obj, ActivityPub.translate_mention_handles(obj))
+
     def test_translate_mention_handles_duplicate_tags(self):
         """Duplicate tags with the same indices should not corrupt content.
 
@@ -1807,7 +1859,8 @@ class ProtocolTest(TestCase):
         }))
 
     def test_translate_mention_handles_unsupported_handle(self):
-        self.make_user('toolongforfarcaster.com', cls=Web)
+        self.make_user('toolongforfarcaster.com', cls=Web,
+                       enabled_protocols=['farcaster'])
 
         obj = {
             'content': 'Hi @toolongforfarcaster.com!',

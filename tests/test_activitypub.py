@@ -5913,12 +5913,12 @@ class ActivityPubUtilsTest(TestCase):
         self.assertEqual({
             '@context': as2.CONTEXT + [INTERACTION_POLICY_CONTEXT],
             'type': 'Note',
-            'content': '<p>hello <a class="mention h-card" href="https://bsky.brid.gy/ap/did:plc:5zspv27pk4iqtrl2ql2nykjh">@snarfed2.bsky.social</a></p>',
-            'contentMap': {'en': '<p>hello <a class="mention h-card" href="https://bsky.brid.gy/ap/did:plc:5zspv27pk4iqtrl2ql2nykjh">@snarfed2.bsky.social</a></p>'},
+            'content': '<p>hello <a href="https://bsky.app/profile/did:plc:5zspv27pk4iqtrl2ql2nykjh">@snarfed2.bsky.social</a></p>',
+            'contentMap': {'en': '<p>hello <a href="https://bsky.app/profile/did:plc:5zspv27pk4iqtrl2ql2nykjh">@snarfed2.bsky.social</a></p>'},
             'tag': [{
-                'type': 'Mention',
+                'type': 'Article',
                 'name': '@snarfed2.bsky.social',
-                'href': 'https://bsky.brid.gy/ap/did:plc:5zspv27pk4iqtrl2ql2nykjh',
+                'url': 'https://bsky.app/profile/did:plc:5zspv27pk4iqtrl2ql2nykjh',
             }],
             'to': ['https://www.w3.org/ns/activitystreams#Public'],
             'interactionPolicy': INTERACTION_POLICY,

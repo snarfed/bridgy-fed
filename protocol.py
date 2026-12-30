@@ -1346,6 +1346,8 @@ class Protocol:
         Specifically, for each ``mention`` tag in the object's tags that has
         ``startIndex`` and ``length``, replaces it in ``obj.content`` with that
         user's translated handle in this protocol and updates the tag's location.
+        If the user isn't bridged to this protocol, leaves the text unchanged and
+        converts the tag to a link to their native profile.
 
         Called by :meth:`Protocol.translate_ids`.
 
@@ -1393,7 +1395,15 @@ class Protocol:
                         user = key.get()
                     else:
                         user = proto.get_or_create(id, allow_opt_out=True)
-                    if user:
+
+                    if user and not user.is_enabled(cls):
+                        # not bridged to this network; link to their native profile
+                        if not user.get_external_id(cls):
+                            tag.update({
+                                'objectType': 'article',
+                                'url': user.web_url(),
+                            })
+                    elif user:
                         start = tag['startIndex']
                         end = start + tag['length']
                         try:
