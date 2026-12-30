@@ -847,7 +847,10 @@ def find_user_page_form():
 
 @app.post(f'/user-page')
 def find_user_page():
-    id = request.form['id']
+    id = request.form['id'].strip()
+    if id.count('@') == 1:
+        # eg @name.bsky.social, but not @user@instance
+        id = id.removeprefix('@')
 
     proto = Protocol.for_id(id)
 

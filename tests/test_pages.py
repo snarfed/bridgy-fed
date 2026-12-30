@@ -1078,6 +1078,35 @@ quoting
         self.assert_equals(302, got.status_code)
         self.assert_equals('/fa/fake:handle:foo', got.headers['Location'])
 
+    def test_find_user_page_bluesky_handle(self):
+        self.store_object(id='did:plc:alice', raw={
+            **DID_DOC,
+            'alsoKnownAs': ['at://alice.bsky.social'],
+        })
+        self.make_user('did:plc:alice', cls=ATProto,
+                       enabled_protocols=['activitypub'])
+
+        for id in ('alice.bsky.social', '@alice.bsky.social',
+                   ' @alice.bsky.social\n'):
+            with self.subTest(id=id):
+                got = self.client.post('/user-page', data={'id': id})
+                self.assert_equals(302, got.status_code)
+                self.assert_equals('/bsky/alice.bsky.social', got.headers['Location'])
+
+    def test_find_user_page_activitypub_handle(self):
+        self.make_user('https://inst/alice', cls=ActivityPub,
+                       enabled_protocols=['fake'], obj_as2={
+                           **ACTOR,
+                           'id': 'https://inst/alice',
+                           'preferredUsername': 'alice',
+                       })
+
+        for id in '@alice@inst', ' @alice@inst ':
+            with self.subTest(id=id):
+                got = self.client.post('/user-page', data={'id': id})
+                self.assert_equals(302, got.status_code)
+                self.assert_equals('/ap/@alice@inst', got.headers['Location'])
+
     def test_find_user_page_unknown_protocol(self):
         self.make_user('fake:foo', cls=Fake, enabled_protocols=['other'])
         got = self.client.post('/user-page', data={'id': 'un:kn:own'})
