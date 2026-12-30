@@ -1953,8 +1953,13 @@ class Object(BaseModel, StringIdModel):
 
         if self.deleted:
             return now + timedelta(days=1)
-        elif (self.key.id().startswith('internal:') or self.raw or self.is_csv
-              or self.type in DONT_EXPIRE_OBJECT_TYPES or self.copies):
+        elif (self.copies
+              or self.raw or self.is_csv
+              or self.type in DONT_EXPIRE_OBJECT_TYPES
+              # we're the origin for these, so we can't re-fetch them
+              or self.source_protocol == 'ui'
+              or self.key.id().startswith('internal:')
+              or self.key.id().startswith('ui:')):
             return None
         elif self.type in EXPIRE_LATE_OBJECT_TYPES:
             return now + OBJECT_LATE_EXPIRE_AGE

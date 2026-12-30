@@ -2179,6 +2179,12 @@ class ObjectTest(TestCase):
 
         self.assertIsNone(Object(id='http://ra/w', raw={'x': 'y'}).expire)
 
+        ui = Object(id='http://fol/low', source_protocol='ui',
+                    our_as1={'objectType': 'activity', 'verb': 'follow'})
+        self.assertIsNone(ui.expire)
+        ui.deleted = True
+        self.assertEqual(NOW + timedelta(days=1), ui.expire)
+
     def test_as1_from_as2(self):
         self.assert_equals({
             'objectType': 'person',
