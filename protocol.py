@@ -1610,6 +1610,12 @@ class Protocol:
             # object id to find the right existing Object in the datastore
             crud_obj_id = (ids.normalize_object_id(id=inner_obj_id, proto=from_cls)
                            or inner_obj_id)
+            inner_type = as1.object_type(inner_obj_as1)
+            if (crud_obj_id == from_user.profile_id()
+                    and inner_type and inner_type not in as1.ACTOR_TYPES):
+                # eg a web feed item that links to the site's home page
+                error(f"Ignoring, {inner_type} {crud_obj_id} has the same id as its author's profile", status=204)
+
             crud_obj = Object.get_or_create(crud_obj_id, our_as1=inner_obj_as1,
                                             source_protocol=obj.source_protocol,
                                             authed_as=actor, users=[from_user.key],

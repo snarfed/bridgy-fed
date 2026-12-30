@@ -2970,6 +2970,50 @@ class WebTest(TestCase):
                          source_protocol='web', our_as1=expected_as1,
                          authed_as='user.com', received_at='2022-01-02T03:04:05+00:00')
 
+    def test_webmention_redirects_to_homepage(self, mock_get, _):
+        """Posts that redirect to the home page shouldn't overwrite the profile."""
+        orig = self.user.obj.key.get()
+        self.assertEqual('person', orig.type)
+
+        mock_get.return_value = requests_response("""\
+<html><body class="h-entry">
+<p class="e-content">I hereby ☕ post</p>
+<a class="p-author h-card" href="https://user.com/">me</a>
+<a href="http://localhost/"></a>
+</body></html>
+""", url='https://user.com/post', redirected_url='https://user.com/')
+
+        got = self.post('/queue/webmention', data={'source': 'https://user.com/post'})
+        self.assertEqual(204, got.status_code)
+        self.assert_entities_equal(orig, Object.get_by_id('https://user.com/'))
+
+    def test_poll_feed_item_link_is_homepage(self, mock_get, _):
+        """Feed items that link to the home page shouldn't overwrite the profile."""
+        self.user.obj.mf2 = ACTOR_MF2_REL_FEED_URL
+        self.user.obj.put()
+        orig = self.user.obj.key.get()
+        self.assertEqual('person', orig.type)
+
+        feed = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<entry xmlns="http://www.w3.org/2005/Atom">
+  <id>tag:user.com,2999:abc</id>
+  <link rel="alternate" type="text/html" href="https://user.com/" />
+  <content>I hereby ☕ post</content>
+</entry>
+"""
+        mock_get.side_effect = [
+            requests_response(feed, headers={'Content-Type': atom.CONTENT_TYPE}),
+            # fetch post to look for image
+            requests_response('<html></html>', url='https://user.com/'),
+        ]
+
+        got = self.post('/queue/poll-feed', data={'domain': 'user.com'})
+        self.assertEqual(200, got.status_code)
+
+        self.assert_entities_equal(orig, Object.get_by_id('https://user.com/'))
+        self.assertEqual(orig.key, self.user.key.get().obj_key)
+
     @patch('webutil.appengine_config.tasks_client.create_task')
     def test_poll_feed_fetch_post_for_image_same_as_user_profile(
             self, mock_create_task, mock_get, _):
