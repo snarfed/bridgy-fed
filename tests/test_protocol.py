@@ -1709,6 +1709,57 @@ class ProtocolTest(TestCase):
         }
         self.assertEqual(obj_as_html, Fake.translate_mention_handles(obj_as_html))
 
+    def test_translate_mention_handles_start_of_content(self):
+        self.make_user('efake:eve', cls=ExplicitFake)
+        self.make_user('other:bob', cls=OtherFake)
+
+        self.assertEqual({
+            'content': 'fake:handle:other:handle:bob and @eve!',
+            'tags': [{
+                'objectType': 'mention',
+                'url': 'other:bob',
+                'displayName': 'fake:handle:other:handle:bob',
+                'startIndex': 0,
+                'length': 28,
+            }, {
+                'objectType': 'article',
+                'url': 'web:efake:eve',
+                'startIndex': 33,
+                'length': 4,
+            }],
+        }, Fake.translate_mention_handles({
+            'content': '@bob and @eve!',
+            'tags': [{
+                'objectType': 'mention',
+                'url': 'other:bob',
+                'startIndex': 0,
+                'length': 4,
+            }, {
+                'objectType': 'mention',
+                'url': 'efake:eve',
+                'startIndex': 9,
+                'length': 4,
+            }],
+        }))
+
+        self.assertEqual({
+            'content': '@eve hi',
+            'tags': [{
+                'objectType': 'article',
+                'url': 'web:efake:eve',
+                'startIndex': 0,
+                'length': 4,
+            }],
+        }, Fake.translate_mention_handles({
+            'content': '@eve hi',
+            'tags': [{
+                'objectType': 'mention',
+                'url': 'efake:eve',
+                'startIndex': 0,
+                'length': 4,
+            }],
+        }))
+
     def test_translate_mention_handles_not_enabled(self):
         self.make_user('efake:eve', cls=ExplicitFake)
         self.make_user('other:bob', cls=OtherFake)

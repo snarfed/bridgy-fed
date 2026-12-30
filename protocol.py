@@ -1373,7 +1373,8 @@ class Protocol:
         if not content or not tags or as1.is_html(obj, 'content'):
             return as1.trim_nulls(obj)
 
-        indexed = [tag for tag in tags if tag.get('startIndex') and tag.get('length')]
+        indexed = [tag for tag in tags
+                   if tag.get('startIndex') is not None and tag.get('length')]
 
         offset = 0
         last_orig_end = 0
