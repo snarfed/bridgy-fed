@@ -82,7 +82,7 @@ package = false
 [tool.uv.sources]
 arroba =            { editable = true, path = "../arroba" }
 authlib =           { editable = true, path = "../authlib" }
-brevity =           { editable = true, path = "../brevity" }
+# brevity =           { editable = true, path = "../brevity" }
 carbox =            { editable = true, path = "../carbox" }
 dag-json =          { editable = true, path = "../dag-json" }
 flask-gae-static =  { editable = true, path = "../flask-gae-static" }
