@@ -356,8 +356,15 @@ class DatastoreClient(Client):
             return {'did': got.key.id()}
 
 
+# TODO: consider dropping this once computed properties never use the network
+@ndb.non_transactional()
 def did_to_handle(did, remote=None):
     """Resolves a DID to a handle.
+
+    Loads the DID doc outside the current transaction, if any, since this runs
+    inside :meth:`models.BaseModel.update` etc when they recalculate computed
+    properties. Otherwise, the transaction could contend on the DID doc and wait on
+    the network.
 
     Args:
       did (str)
@@ -481,8 +488,12 @@ class ATProto(User, Protocol):
         # other alsoKnownAs ids in the DID doc, eg from multi-protocol servers like
         # wafrn, mean this account is already bridged elsewhere
         # https://github.com/snarfed/bridgy-fed/issues/800
+        #
+        # load outside the current transaction, if any, like did_to_handle
+        # TODO: consider dropping this once computed properties never use the network
+        load = ndb.non_transactional()(self.load)
         if (self.key and self.key.id()
-                and (did_doc := self.load(self.key.id(), raw=True, remote=False))):
+                and (did_doc := load(self.key.id(), raw=True, remote=False))):
             for aka in did_doc.raw.get('alsoKnownAs') or []:
                 if (not aka.startswith('at://')
                         and not util.domain_or_parent_in(aka, [SUPERDOMAIN])):
@@ -581,8 +592,12 @@ class ATProto(User, Protocol):
             return cls.DEFAULT_TARGET
 
     @classmethod
+    # TODO: consider dropping this once computed properties never use the network
+    @ndb.non_transactional()
     def pds_for(cls, obj):
         """Returns the PDS URL for the given object, or None.
+
+        Runs outside the current transaction, if any, like :func:`did_to_handle`.
 
         Args:
           obj (Object)

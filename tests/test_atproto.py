@@ -248,6 +248,52 @@ class ATProtoTest(TestCase):
         })
         self.assertEqual('han.dull', ATProto(id='did:plc:user').handle)
 
+    def test_update_loads_did_doc_outside_transaction(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        user = self.make_user('did:plc:user', cls=ATProto)
+
+        orig_get_by_id = Object.get_by_id
+        in_transaction = []
+        def get_by_id(id, **kwargs):
+            in_transaction.append((id, ndb.in_transaction()))
+            return orig_get_by_id(id, **kwargs)
+
+        with patch.object(Object, 'get_by_id', side_effect=get_by_id):
+            user.update()
+
+        # handle and status
+        self.assertEqual({('did:plc:user', False)}, set(in_transaction))
+
+    def test_object_update_loads_did_doc_outside_transaction(self):
+        self.store_object(id='did:plc:user', raw=DID_DOC)
+        obj = self.store_object(id='at://did:plc:user/app.bsky.feed.post/tid',
+                                source_protocol='atproto', bsky=NOTE_BSKY)
+
+        orig_get_by_id = Object.get_by_id
+        in_transaction = []
+        def get_by_id(id, **kwargs):
+            in_transaction.append((id, ndb.in_transaction()))
+            return orig_get_by_id(id, **kwargs)
+
+        with patch.object(Object, 'get_by_id', side_effect=get_by_id):
+            obj.update(deleted=True)
+
+        self.assertEqual({('did:plc:user', False)}, set(in_transaction))
+
+    @patch.object(util.session, 'get')
+    def test_update_fetches_did_doc_outside_transaction(self, mock_get):
+        def get(*args, **kwargs):
+            self.assertFalse(ndb.in_transaction())
+            return requests_response(DID_DOC)
+        mock_get.side_effect = get
+
+        ATProto(id='did:plc:user').update()
+
+        mock_get.assert_called_once()
+        self.assertEqual(DID_DOC, Object.get_by_id('did:plc:user').raw)
+        self.assertEqual('han.dull.fa.brid.gy',
+                         ATProto.get_by_id('did:plc:user').handle)
+
     @patch.object(util.session, 'get', return_value=requests_response(DID_DOC))
     def test_get_or_create(self, _):
         user = self.make_user('did:plc:user', cls=ATProto)
