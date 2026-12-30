@@ -379,17 +379,18 @@ Here's how to export the datastore to BigQuery to do analytics, [like with Bridg
 1. [Export the full datastore to Google Cloud Storage.](https://cloud.google.com/datastore/docs/export-import-entities) Include all entities except `MagicKey`. Check to see if any new kinds have been added since the last time this command was run.
 
     ```
-    gcloud datastore export --async gs://bridgy-federated.appspot.com/stats/ --kinds Follower,Object
+    gcloud firestore export --async --database=us-single-region --collection-ids=Follower,Object gs://bridgy-federated-us-central1/stats/
     ```
 
-    Note that `--kinds` is required. [From the export docs](https://cloud.google.com/datastore/docs/export-import-entities#limitations):
+    Note that `--collection-ids`, ie kinds, is required. [From the export docs](https://cloud.google.com/datastore/docs/export-import-entities#limitations):
     > _Data exported without specifying an entity filter cannot be loaded into BigQuery._
-1. Wait for it to be done with `gcloud datastore operations list | grep done`.
+1. Wait for it to be done with `gcloud firestore operations list --database=us-single-region | grep done`.
 1. [Import it into BigQuery](https://cloud.google.com/bigquery/docs/loading-data-cloud-datastore#loading_cloud_datastore_export_service_data):
 
     ```
+    bq --location=us-central1 mk --force --dataset datastore
     for kind in Follower Object; do
-      bq load --replace --nosync --source_format=DATASTORE_BACKUP datastore.$kind gs://bridgy-federated.appspot.com/stats/all_namespaces/kind_$kind/all_namespaces_kind_$kind.export_metadata
+      bq --location=us-central1 load --replace --nosync --source_format=DATASTORE_BACKUP datastore.$kind gs://bridgy-federated-us-central1/stats/all_namespaces/kind_$kind/all_namespaces_kind_$kind.export_metadata
     done
     ```
 1. Check the jobs with `bq ls -j`, then wait for them with `bq wait`.
