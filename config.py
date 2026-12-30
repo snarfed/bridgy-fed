@@ -51,8 +51,6 @@ else:
     OAUTH_SECRET_KEY = util.read('oauth_secret_key')
 
     logging.getLogger().setLevel(logging.INFO)
-    if logging_client := getattr(appengine_config, 'logging_client'):
-        logging_client.setup_logging(log_level=logging.INFO)
 
     for logger in (
             # 'atproto_firehose',
