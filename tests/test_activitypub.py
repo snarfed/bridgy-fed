@@ -361,7 +361,8 @@ UPDATE_NOTE = {
     },
 }
 WEBMENTION_DISCOVERY = requests_response(
-    '<html><head><link rel="webmention" href="/webmention"></html>')
+    '<html><head><link rel="webmention" href="/webmention"></html>',
+    url='https://user.com/')
 
 HTML = requests_response('<html></html>', headers={
     'Content-Type': common.CONTENT_TYPE_HTML,

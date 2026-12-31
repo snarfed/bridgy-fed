@@ -221,7 +221,8 @@ REPOST_HCITE_HTML = """\
 REPOST_HCITE = requests_response(REPOST_HTML, url='https://user.com/repost')
 
 WEBMENTION_REL_LINK = requests_response(
-    '<html><head><link rel="webmention" href="/webmention"></html>')
+    '<html><head><link rel="webmention" href="/webmention"></html>',
+    url='https://user.com/')
 WEBMENTION_NO_REL_LINK = requests_response('<html></html>')
 
 DELETE_AS1 = {

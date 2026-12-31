@@ -100,6 +100,9 @@ PROFILE_GETRECORD = {
     'cid': 'alice+sidd',
     'value': test_atproto.ACTOR_PROFILE_BSKY,
 }
+BOB_WEBMENTION_REL_LINK = requests_response(
+    '<html><head><link rel="webmention" href="/webmention"></html>',
+    url='https://bob.com/')
 BSKY_GET_CONVO_RESP = requests_response({  # getConvoForMembers
     'convo': {
         'id': 'convo123',
@@ -1085,7 +1088,7 @@ class IntegrationTests(TestCase):
         self.assertTrue(text.startswith("""Hi! You recently replied to My Name · @bob@inst, who's bridged here from the fediverse."""), text)
 
     @patch.object(util.session, 'post', return_value=requests_response(''))
-    @patch.object(util.session, 'get', return_value=test_web.WEBMENTION_REL_LINK)
+    @patch.object(util.session, 'get', return_value=BOB_WEBMENTION_REL_LINK)
     def test_atproto_follow_of_web(self, mock_get, mock_post):
         """ATProto follow to Web.
 
@@ -1117,7 +1120,7 @@ class IntegrationTests(TestCase):
 
     @patch.object(util.session, 'post', return_value=requests_response(''))
     @patch.object(util.session, 'get', side_effect=[
-        test_web.WEBMENTION_REL_LINK,
+        BOB_WEBMENTION_REL_LINK,
     ])
     def test_atproto_quote_to_web(self, mock_get, mock_post):
         """ATProto quote post to Web.
@@ -1166,7 +1169,7 @@ class IntegrationTests(TestCase):
         }, allow_redirects=False, headers={'Accept': '*/*'})
 
     @patch.object(util.session, 'post', return_value=requests_response(''))
-    @patch.object(util.session, 'get', return_value=test_web.WEBMENTION_REL_LINK)
+    @patch.object(util.session, 'get', return_value=BOB_WEBMENTION_REL_LINK)
     def test_atproto_rsvp_to_web(self, mock_get, mock_post):
         """ATProto RSVP to Web.
 
