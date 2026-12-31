@@ -419,11 +419,7 @@ class BaseModel:
         """
         assert not (fn and props)
 
-        # read_consistency=ndb.STRONG shouldn't be necessary here, but oddly it is,
-        # ndb seems to use cache inside txes even though it shouldn't
-        # https://github.com/googleapis/python-ndb/issues/751
-        # https://github.com/googleapis/python-ndb/issues/888 ?
-        stored = self.key.get(read_consistency=ndb.STRONG)
+        stored = self.key.get()
         for entity in (self, stored) if stored else (self,):
             for prop, val in props.items():
                 setattr(entity, prop, val)
