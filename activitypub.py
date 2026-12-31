@@ -2201,6 +2201,17 @@ def inbox(protocol=None, id=None):
             logger.info(f'Already seen {id}')
             return '', 204
 
+    # if an actor we don't know is deleting itself, there's nothing to delete.
+    # Mastodon sends these to every inbox it knows, all at once, so when we get them
+    # for multiple inboxes at the same time, we fetch and store the actor
+    # concurrently and hit contention.
+    # https://github.com/snarfed/bridgy-fed/issues/685
+    if (type == 'Delete' and obj_id == actor_id
+            and not ActivityPub.load(actor_id, remote=False)
+            and not ActivityPub.get_by_id(actor_id, allow_opt_out=True)):
+        logger.info(f"Ignoring Delete, we don't have {actor_id} stored")
+        return '', 202
+
     # check signature, auth
     authed_as = None
     try:

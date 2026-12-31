@@ -2850,7 +2850,20 @@ class ActivityPubTest(TestCase):
         self.assertEqual('inactive', followee.key.get().status)
         self.assertEqual('active', other.key.get().status)
 
+    def test_delete_actor_not_stored(self, _, mock_get, ___):
+        # some servers still serve the actor while they're sending its Delete
+        mock_get.return_value = self.as2_resp(ACTOR)
+
+        for obj in DELETE['object'], {'id': DELETE['object'], 'type': 'Tombstone'}:
+            with self.subTest(obj=obj):
+                got = self.post('/ap/sharedInbox', json={**DELETE, 'object': obj})
+                self.assertEqual(202, got.status_code)
+                self.assertIsNone(Object.get_by_id(DELETE['object']))
+
+        mock_get.assert_not_called()
+
     def test_delete_actor_not_fetchable(self, _, mock_get, ___):
+        ActivityPub(id=DELETE['actor']).put()
         mock_get.return_value = requests_response(status=410)
 
         got = self.post('/ap/sharedInbox', json=DELETE)
@@ -2859,6 +2872,7 @@ class ActivityPubTest(TestCase):
 
     def test_delete_actor_fetch_fails_not_410(self, _, mock_get, ___):
         # https://swicg.github.io/activitypub-http-signature/#handling-deletes-of-actors
+        ActivityPub(id=DELETE['actor']).put()
         for status in 404, 503:
             with self.subTest(status=status):
                 mock_get.return_value = requests_response(status=status)
