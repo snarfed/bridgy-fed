@@ -1858,6 +1858,9 @@ class Object(BaseModel, StringIdModel):
                                             BLOG_REDIRECT_DOMAINS):
                     logger.debug(f'overriding id/url with {self.key.id()}')
                     obj['id'] = obj['url'] = self.key.id()
+                    # drop the blog post's own URLs, including any proxy link to its
+                    # bridged copy from the blog's user, not the bot user
+                    obj.pop('urls', None)
 
             # otherwise, if no owner, default it to the user's domain
             id = self.key.id() if self.key else obj.get('id')

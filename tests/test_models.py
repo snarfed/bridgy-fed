@@ -2585,6 +2585,28 @@ class ObjectTest(TestCase):
             'author': 'bsky.brid.gy',
         }, obj.as1)
 
+    def test_as1_from_mf2_blog_redirect_drops_proxy_link(self):
+        obj = Object(id='https://bsky.brid.gy/internal/snarfed.org/post', mf2={
+            'properties': {
+                'url': ['https://snarfed.org/post'],
+                'author': [{'properties': {'url': ['https://snarfed.org/']}}],
+            },
+            'url': 'https://snarfed.org/post',
+            'rel-urls': {
+                'https://fed.brid.gy/r/https://snarfed.org/post': {
+                    'rels': ['alternate'],
+                    'type': 'application/activity+json',
+                },
+            },
+        })
+        self.assertEqual({
+            'objectType': 'note',
+            'id': 'https://bsky.brid.gy/internal/snarfed.org/post',
+            'url': 'https://bsky.brid.gy/internal/snarfed.org/post',
+            'actor': 'bsky.brid.gy',
+            'author': 'bsky.brid.gy',
+        }, obj.as1)
+
     def test_as1_from_nostr_note(self):
         obj = Object(id='nostr:note123', nostr={
             'kind': 1,

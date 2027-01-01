@@ -9,7 +9,7 @@ from flask import get_flashed_messages, session
 from google.api_core.exceptions import PermissionDenied
 from google.cloud import ndb
 from google.cloud.tasks_v2.types import Task
-from granary import atom, microformats2, rss
+from granary import as2, atom, microformats2, rss
 from markupsafe import Markup
 from oauth_dropins.bluesky import BlueskyAuth
 from oauth_dropins.indieauth import IndieAuth
@@ -2506,3 +2506,50 @@ original post
                                      obj_id='fake:nope'),
         })
         self.assertEqual(403, resp.status_code)
+
+    def test_blog_redirect(self):
+        resp = self.client.get('/internal/snarfed.org/post',
+                               base_url='https://bsky.brid.gy/')
+        self.assertEqual(301, resp.status_code)
+        self.assertEqual('https://snarfed.org/post', resp.headers['Location'])
+        self.assertEqual('Accept', resp.headers['Vary'])
+
+    def test_blog_redirect_as2(self):
+        self.make_user('bsky.brid.gy', cls=Web, ap_subdomain='bsky',
+                       enabled_protocols=['activitypub'])
+        id = 'https://bsky.brid.gy/internal/snarfed.org/post'
+        self.store_object(id=id, source_protocol='web', our_as1={
+            'objectType': 'note',
+            'id': id,
+            'url': id,
+            'author': 'bsky.brid.gy',
+            'content': 'Hello from my blog!',
+        })
+
+        for accept in as2.CONTENT_TYPE, as2.CONTENT_TYPE_LD_PROFILE:
+            with self.subTest(accept=accept):
+                resp = self.client.get('/internal/snarfed.org/post',
+                                       base_url='https://bsky.brid.gy/',
+                                       headers={'Accept': accept})
+                self.assertEqual(200, resp.status_code)
+                self.assertEqual(accept, resp.content_type)
+                self.assertEqual('Accept', resp.headers['Vary'])
+                self.assert_equals({
+                    'type': 'Note',
+                    'id': id,
+                    'url': id,
+                    'attributedTo': 'https://bsky.brid.gy/bsky.brid.gy',
+                    'content': '<p>Hello from my blog!</p>',
+                    'contentMap': {'en': '<p>Hello from my blog!</p>'},
+                    'to': ['https://www.w3.org/ns/activitystreams#Public'],
+                }, resp.json, ignore=['@context', 'interactionPolicy', 'replies'])
+
+    @patch.object(util.session, 'get')
+    def test_blog_redirect_as2_not_stored(self, mock_get):
+        self.make_user('bsky.brid.gy', cls=Web, ap_subdomain='bsky',
+                       enabled_protocols=['activitypub'])
+        resp = self.client.get('/internal/snarfed.org/post',
+                               base_url='https://bsky.brid.gy/',
+                               headers={'Accept': as2.CONTENT_TYPE})
+        self.assertEqual(404, resp.status_code)
+        mock_get.assert_not_called()

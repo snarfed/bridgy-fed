@@ -37,12 +37,13 @@ import werkzeug.exceptions
 from werkzeug.exceptions import BadGateway, NotFound
 
 import activitypub
-from activitypub import ActivityPub
+from activitypub import ActivityPub, as2_request_type
 import atproto
 from atproto import ATProto, MAIN_PDS_DOMAINS
 import common
 from common import (
     CACHE_CONTROL,
+    CACHE_CONTROL_VARY_ACCEPT,
     disable_if_read_only,
     ErrorButDoNotRetryTask,
     render_template,
@@ -65,6 +66,7 @@ import models
 from models import (
     fetch_objects,
     fetch_page,
+    filter_for_proto,
     Follower,
     Object,
     PAGE_SIZE,
@@ -1234,6 +1236,23 @@ def log():
 
 
 @app.get(f'/internal/<any({",".join(BLOG_REDIRECT_DOMAINS)}):host>/<path:path>')
-@flask_util.headers(CACHE_CONTROL)
+@flask_util.headers(CACHE_CONTROL_VARY_ACCEPT)
 def blog_redirect(host, path):
+    """Serves a protocol bot user's post as AS2, or redirects to its blog post.
+
+    Only serves AS2 for posts we've already received as the bot user. Otherwise,
+    anyone could make the bot user the author of any post on the blog.
+    """
+    if as2_type := as2_request_type():
+        id = f'https://{request.host}{request.path}'
+        obj = Web.load(id, remote=False)
+        if not obj or not obj.as1:
+            error(f'Object not found: {id}', status=404)
+
+        # raises HTTPException if we shouldn't serve this object
+        filter_for_proto([obj], to_proto=ActivityPub, raise_=True)
+
+        bot = Protocol.for_request().bot_user()
+        return ActivityPub.convert(obj, from_user=bot), {'Content-Type': as2_type}
+
     return MovedPermanently(location=f'https://{host}/{path}')

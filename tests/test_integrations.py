@@ -4761,6 +4761,9 @@ class IntegrationTests(TestCase):
 
         mock_get.return_value = requests_response("""\
 <html>
+<head>
+<link rel="alternate" type="application/activity+json" href="https://fed.brid.gy/r/https://snarfed.org/post">
+</head>
 <body>
 <div class="h-entry">
   <div class="e-content p-name">Hello from my blog!</div>
