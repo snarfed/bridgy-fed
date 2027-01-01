@@ -1905,6 +1905,26 @@ quoting
             get_flashed_messages())
         self.assertNotIn('movedTo', user.obj.key.get().as1)
 
+    @patch.object(util.session, 'get')
+    def test_migrate_to_activitypub_not_bridged(self, mock_get):
+        user, _ = self.make_logged_in_bluesky_user()
+        mock_get.return_value = self.as2_resp({
+            'type': 'Person',
+            'id': 'http://in.st/carol',
+            'alsoKnownAs': [user.id_as(ActivityPub)],
+        })
+
+        resp = self.client.post('/settings/migrate-to-activitypub', data={
+            'key': user.key.urlsafe().decode(),
+            'handle': 'http://in.st/carol',
+        })
+        self.assertEqual(302, resp.status_code)
+        self.assertEqual('/settings', resp.headers['Location'])
+        self.assertEqual(
+            [f"{user.handle_or_id()} isn&#39;t currently bridged to the fediverse"],
+            get_flashed_messages())
+        self.assertNotIn('movedTo', user.obj.key.get().as1)
+
     def test_migrate_to_activitypub_not_logged_in(self):
         resp = self.client.post('/settings/migrate-to-activitypub', data={
             'key': ATProto(id='did:plc:nope').key.urlsafe().decode(),

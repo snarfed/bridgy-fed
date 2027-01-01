@@ -613,12 +613,10 @@ def migrate_to_activitypub(user=None):
 
     try:
         ActivityPub.check_can_migrate_out(user, to_user.key.id())
+        ActivityPub.migrate_out(user, to_user.key.id())
     except activitypub.NeedsAlias:
         return render('set_alsoKnownAs.html', user=user, to_user=to_user,
                       handle=handle)
-
-    try:
-        ActivityPub.migrate_out(user, to_user.key.id())
     except ValueError as e:
         flash(str(e))
         return redirect('/settings')
