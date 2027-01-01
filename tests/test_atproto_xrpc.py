@@ -124,7 +124,7 @@ class ATProtoXrpcTest(TestCase):
             },
         }, resp.json)
 
-        self.assertEqual('https://mas.to/api/v1/media', mock_post.call_args.args[0])
+        self.assertEqual('https://mas.to/api/v2/media', mock_post.call_args.args[0])
         kwargs = mock_post.call_args.kwargs
         self.assertEqual('Bearer towkin', kwargs['headers']['Authorization'])
         self.assertEqual({'file': ('file', b'foo', 'image/png')}, kwargs['files'])
@@ -155,7 +155,7 @@ class ATProtoXrpcTest(TestCase):
 
         resp = self.upload_blob(user=user)
         self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
-        self.assertEqual('https://pix.fed/api/v1/media',
+        self.assertEqual('https://pix.fed/api/v2/media',
                          mock_post.call_args.args[0])
 
         blob = AtpRemoteBlob.get_by_id('https://pix.fed/storage/foo.png')
@@ -212,12 +212,38 @@ class ATProtoXrpcTest(TestCase):
         self.assertEqual(502, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('UpstreamFailure', resp.json['error'])
 
-    # Mastodon returns null url if it's still processing the media
+    @patch('granary.mastodon.sleep_fn')
+    @patch.object(util.session, 'get', side_effect=[
+        requests_response({**MEDIA_ATTACHMENT, 'url': None}, status=206),
+        requests_response(MEDIA_ATTACHMENT),
+        MEDIA_RESPONSE,
+    ])
     @patch.object(util.session, 'post', return_value=requests_response({
         **MEDIA_ATTACHMENT,
         'url': None,
-    }))
-    def test_upload_blob_no_url(self, _):
+    }, status=202))
+    def test_upload_blob_waits_for_processing(self, _, mock_get, __):
+        resp = self.upload_blob()
+        self.assertEqual(200, resp.status_code, resp.get_data(as_text=True))
+        self.assertEqual({'$link': CID}, resp.json['blob']['ref'])
+
+        self.assertEqual([
+            'https://mas.to/api/v1/media/456',
+            'https://mas.to/api/v1/media/456',
+            MEDIA_URL,
+        ], [c.args[0] for c in mock_get.call_args_list])
+        self.assertEqual('456', AtpRemoteBlob.get_by_id(MEDIA_URL).remote_id)
+
+    @patch('granary.mastodon.sleep_fn')
+    @patch.object(util.session, 'get', return_value=requests_response({
+        **MEDIA_ATTACHMENT,
+        'url': None,
+    }, status=206))
+    @patch.object(util.session, 'post', return_value=requests_response({
+        **MEDIA_ATTACHMENT,
+        'url': None,
+    }, status=202))
+    def test_upload_blob_processing_times_out(self, *_):
         resp = self.upload_blob()
         self.assertEqual(502, resp.status_code, resp.get_data(as_text=True))
         self.assertEqual('UpstreamFailure', resp.json['error'])

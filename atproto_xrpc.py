@@ -53,11 +53,6 @@ def upload_blob(input):
         raise XrpcError(f"Couldn't upload media: {e}", name='UpstreamFailure',
                         status=502)
 
-    # TODO: poll until it's ready
-    if not media.get('url'):
-        raise XrpcError('Uploaded media is still processing', name='UpstreamFailure',
-                        status=502)
-
     # re-fetch the media instead of using input because eg Mastodon and Pixelfed
     # re-encode uploaded media, eg to strip metadata, and getBlob redirects to
     # their copy. its bytes have to match the blob's CID, otherwise the Bluesky
