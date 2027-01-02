@@ -782,68 +782,131 @@ class WebTest(TestCase):
         self.assertEqual('alice', self.user.username())
 
     @patch('webutil.appengine_config.tasks_client.create_task')
-    def test_make_task(self, mock_create_task, mock_get, mock_post):
+    def test_webmention_make_task(self, mock_create_task, mock_get, mock_post):
         common.RUN_TASKS_INLINE = False
         mock_get.side_effect = [NOTE, ACTOR]
 
-        params = {
-            'source': 'https://user.com/post',
-            'target': 'https://fed.brid.gy/',
-        }
-        got = self.post('/webmention', data=params)
-
-        self.assertEqual(202, got.status_code)
-        self.assert_task(mock_create_task, 'webmention', **params)
-
-        self.assertEqual(NOW, self.user.key.get().last_webmention_in)
-
-    @patch('webutil.appengine_config.tasks_client.create_task')
-    def test_make_task_read_only(self, mock_create_task, mock_get, mock_post):
-        common.RUN_TASKS_INLINE = False
-        appengine_info.READ_ONLY = True
-
-        params = {
-            'source': 'https://user.com/post',
-            'target': 'https://fed.brid.gy/',
-        }
-        got = self.post('/webmention', data=params)
-
-        self.assertEqual(202, got.status_code)
-        self.assert_task(mock_create_task, 'webmention', **params)
-        self.assertIsNone(self.user.key.get().last_webmention_in)
-
-    @patch('webutil.appengine_config.tasks_client.create_task')
-    def test_make_task_internal(self, mock_create_task, mock_get, mock_post):
-        common.RUN_TASKS_INLINE = False
-        self.make_user('fed.brid.gy', cls=Web)
-
-        params = {'source': 'https://fed.brid.gy/r/https://user.com/foo'}
-        got = self.post('/webmention', data=params,
-                        headers={'Authorization': config.SECRET_KEY})
-
-        self.assertEqual(202, got.status_code)
-        self.assert_task(mock_create_task, 'webmention', internal='true', **params)
-
-    @patch('webutil.appengine_config.tasks_client.create_task')
-    def test_make_task_internal_param_untrusted(self, mock_create_task, mock_get,
-                                                mock_post):
-        """The internal param is ours; requests can't set it themselves."""
-        common.RUN_TASKS_INLINE = False
-
         got = self.post('/webmention', data={
             'source': 'https://user.com/post',
-            'internal': 'true',
+            'target': 'https://fed.brid.gy/',
         })
 
         self.assertEqual(202, got.status_code)
-        self.assert_task(mock_create_task, 'webmention',
-                         source='https://user.com/post')
+        self.assert_task(mock_create_task, 'receive', obj_id='https://user.com/post',
+                         authed_as='user.com', received_at='2022-01-02T03:04:05+00:00')
+        self.assert_object('https://user.com/post', source_protocol='web',
+                           mf2=NOTE_MF2, type='note', ignore=['our_as1'])
+        self.assertEqual(NOW, self.user.key.get().last_webmention_in)
 
-    def test_task_source_on_our_domain_not_internal(self, mock_get, mock_post):
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_make_task_changed(self, mock_create_task, mock_get, mock_post):
+        common.RUN_TASKS_INLINE = False
+        mock_get.side_effect = [NOTE, ACTOR]
+
+        self.store_object(id='https://user.com/post', source_protocol='web', mf2={
+            **NOTE_MF2,
+            'properties': {
+                **NOTE_MF2['properties'],
+                'content': ['something else'],
+            },
+        })
+
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
+
+        self.assertEqual(202, got.status_code)
+        self.assert_task(mock_create_task, 'receive', obj_id='https://user.com/post',
+                         changed=True, authed_as='user.com',
+                         received_at='2022-01-02T03:04:05+00:00')
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_make_task_force(self, mock_create_task, mock_get, mock_post):
+        common.RUN_TASKS_INLINE = False
+        mock_get.side_effect = [NOTE, ACTOR]
+
+        got = self.post('/webmention', data={
+            'source': 'https://user.com/post',
+            'force': '',
+        })
+
+        self.assertEqual(202, got.status_code)
+        self.assert_task(mock_create_task, 'receive', obj_id='https://user.com/post',
+                         force='', authed_as='user.com',
+                         received_at='2022-01-02T03:04:05+00:00')
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_make_task_delete(self, mock_create_task, mock_get, mock_post):
+        common.RUN_TASKS_INLINE = False
+        mock_get.return_value = requests_response('', status=410)
+
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
+
+        self.assertEqual(202, got.status_code)
+        id = 'https://user.com/post#bridgy-fed-delete-2022-01-02T03:04:05+00:00'
+        self.assert_task(mock_create_task, 'receive', id=id, source_protocol='web',
+                         our_as1={
+                             'id': id,
+                             'objectType': 'activity',
+                             'verb': 'delete',
+                             'actor': 'https://user.com/',
+                             'object': 'https://user.com/post',
+                         }, authed_as='user.com',
+                         received_at='2022-01-02T03:04:05+00:00')
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_make_task_author_without_url(self, mock_create_task, mock_get,
+                                                     mock_post):
+        """We should store the default author so that the receive task sees it."""
+        common.RUN_TASKS_INLINE = False
+        mock_get.return_value = requests_response("""\
+<html><body class="h-entry">
+<p class="e-content">I hereby post</p>
+<span class="p-author h-card">Alice</span>
+<a href="http://localhost/"></a>
+</body></html>
+""", url='https://user.com/post')
+
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
+
+        self.assertEqual(202, got.status_code)
+        self.assert_task(mock_create_task, 'receive', obj_id='https://user.com/post',
+                         authed_as='user.com', received_at='2022-01-02T03:04:05+00:00')
+        obj = Object.get_by_id('https://user.com/post')
+        self.assertEqual(['user.com'], as1.get_owners(obj.as1))
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_read_only(self, mock_create_task, mock_get, mock_post):
+        common.RUN_TASKS_INLINE = False
+        appengine_info.READ_ONLY = True
+
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
+
+        self.assertEqual(503, got.status_code)
+        mock_get.assert_not_called()
+        mock_create_task.assert_not_called()
+        self.assertIsNone(self.user.key.get().last_webmention_in)
+
+    @patch('webutil.appengine_config.tasks_client.create_task')
+    def test_webmention_make_task_internal(self, mock_create_task, mock_get, mock_post):
+        common.RUN_TASKS_INLINE = False
+        self.make_user('fed.brid.gy', cls=Web)
+        source = 'https://fed.brid.gy/r/https://user.com/foo'
+        mock_get.side_effect = [requests_response(NOTE_HTML, url=source), ACTOR]
+
+        got = self.post('/webmention', data={'source': source},
+                        headers={'Authorization': config.SECRET_KEY})
+
+        self.assertEqual(202, got.status_code)
+        self.assert_task(mock_create_task, 'receive', obj_id=source,
+                         authed_as='fed.brid.gy',
+                         received_at='2022-01-02T03:04:05+00:00')
+
+    def test_webmention_source_on_our_domain_not_internal(self, mock_get, mock_post):
+        """The internal param is ours; requests can't set it themselves."""
         self.make_user('fed.brid.gy', cls=Web)
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://fed.brid.gy/r/https://user.com/foo',
+            'internal': 'true',
         })
         self.assertEqual(400, got.status_code)
         mock_get.assert_not_called()
@@ -862,7 +925,7 @@ class WebTest(TestCase):
             requests_response(REPLY_HTML, status=405),
         )
 
-        got = self.post('/queue/webmention', data={'source': 'https://user.com/post'})
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
         self.assertEqual(502, got.status_code)
         self.assertEqual(orig_count, Object.query().count())
 
@@ -876,11 +939,11 @@ class WebTest(TestCase):
 </body>
 </html>""", url='https://user.com/post')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
-        self.assertEqual(304, got.status_code)
+        self.assertEqual(400, got.status_code)
         mock_get.assert_has_calls((self.req('https://user.com/post'),))
 
     def test_no_targets(self, mock_get, mock_post):
@@ -892,7 +955,7 @@ class WebTest(TestCase):
 <a href="http://localhost/"></a>
 </html>""", url='https://user.com/post')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -910,7 +973,7 @@ class WebTest(TestCase):
             ValueError('foo bar'),  # HTML fetch
         )
 
-        got = self.post('/queue/webmention',
+        got = self.post('/webmention',
                         data={'source': 'https://user.com/reply'})
         self.assertEqual(204, got.status_code)
 
@@ -934,7 +997,7 @@ class WebTest(TestCase):
             requests.Timeout('foo bar'),
         ]
 
-        got = self.post('/queue/webmention',
+        got = self.post('/webmention',
                                data={'source': 'https://user.com/reply'})
         self.assertEqual(204, got.status_code)
 
@@ -951,7 +1014,7 @@ class WebTest(TestCase):
             no_content_type,  # https://user.com/ webmention discovery
             no_content_type,  # http://no.tt/fediverse webmention discovery
         )
-        got = self.post('/queue/webmention', data={'source': 'https://user.com/reply'})
+        got = self.post('/webmention', data={'source': 'https://user.com/reply'})
         self.assertEqual(204, got.status_code)
         mock_post.assert_not_called()
 
@@ -962,11 +1025,11 @@ class WebTest(TestCase):
             REPLY_HTML.replace('<a href="http://localhost/"></a>', ''),
             url='https://user.com/reply')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
-        self.assertEqual(304, got.status_code)
+        self.assertEqual(400, got.status_code)
         self.assertEqual(orig_count, Object.query().count())
 
         mock_get.assert_has_calls((self.req('https://user.com/reply'),))
@@ -977,7 +1040,7 @@ class WebTest(TestCase):
                                '<a href="http://localhost"></a>'),
             content_type=CONTENT_TYPE_HTML, url='https://user.com/reply')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -987,7 +1050,7 @@ class WebTest(TestCase):
         mock_get.side_effect = ACTIVITYPUB_GETS
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1025,7 +1088,7 @@ class WebTest(TestCase):
         mock_get.side_effect = ACTIVITYPUB_GETS
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1043,7 +1106,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [REPOST, TOOT_AS2, ACTOR, ACTOR]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1061,7 +1124,7 @@ class WebTest(TestCase):
 
         mock_get.side_effect = ACTIVITYPUB_GETS
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1079,7 +1142,7 @@ class WebTest(TestCase):
         mock_get.side_effect = ACTIVITYPUB_GETS
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
             'force': '',
@@ -1111,7 +1174,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1154,7 +1217,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1196,7 +1259,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1224,7 +1287,7 @@ class WebTest(TestCase):
         ] + ACTIVITYPUB_GETS[1:]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -1245,7 +1308,7 @@ class WebTest(TestCase):
             ACTOR_HTML_RESP,
         ]
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/like',
             'target': 'https://fed.brid.gy/',
         })
@@ -1275,7 +1338,7 @@ class WebTest(TestCase):
   <a href="http://localhost/"></a>
 """))
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/multiple',
             'target': 'https://fed.brid.gy/',
         })
@@ -1316,7 +1379,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [missing_url, TOOT_AS2, ACTOR, ACTOR]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1341,7 +1404,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [missing_url, TOOT_AS2, ACTOR, ACTOR]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1371,7 +1434,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [repost, ACTOR, TOOT_AS2, ACTOR, ACTOR]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1398,7 +1461,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1429,7 +1492,7 @@ class WebTest(TestCase):
             ACTOR,
         ]
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1464,7 +1527,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1491,7 +1554,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://www.user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1514,7 +1577,7 @@ class WebTest(TestCase):
         mock_post.return_value = requests_response('abc xyz')
         self.make_followers()
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1540,7 +1603,7 @@ class WebTest(TestCase):
         mock_get.return_value = requests_response(
             NOTE_HTML, url='https://user.com/?post=1')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/?post=1',
             'target': 'https://fed.brid.gy/',
         })
@@ -1560,7 +1623,7 @@ class WebTest(TestCase):
         mock_get.return_value = requests_response(
             HENTRY_WITH_ID_HTML, url='https://user.com/')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/#post1',
             'target': 'https://fed.brid.gy/',
         })
@@ -1584,7 +1647,7 @@ class WebTest(TestCase):
 
         self.make_followers()
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1621,7 +1684,7 @@ class WebTest(TestCase):
             to=self.user,
             from_=self.make_user('https://a/b', cls=ActivityPub,
                                  obj_as2={'inbox': 'https://inbox'}))
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1639,7 +1702,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [FOLLOW, ACTOR, ACTOR, WEBMENTION_REL_LINK]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1694,7 +1757,7 @@ class WebTest(TestCase):
         mock_get.side_effect = [follow, ACTOR, ACTOR]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1730,7 +1793,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1751,7 +1814,7 @@ class WebTest(TestCase):
 
         mock_get.side_effect = [follow, ACTOR]
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1766,7 +1829,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('abc xyz')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow#2',
             'target': 'https://fed.brid.gy/',
         })
@@ -1817,7 +1880,7 @@ class WebTest(TestCase):
         ]
         mock_post.return_value = requests_response('unused')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1861,11 +1924,11 @@ class WebTest(TestCase):
             FOLLOW_FRAGMENT_HTML, url='https://user.com/follow',
             content_type=CONTENT_TYPE_HTML)
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow#3',
             'target': 'https://fed.brid.gy/',
         })
-        self.assert_equals(304, got.status_code)
+        self.assert_equals(400, got.status_code)
         mock_get.assert_has_calls((
             self.req('https://user.com/follow'),
         ))
@@ -1878,7 +1941,7 @@ class WebTest(TestCase):
 
         self.make_followers()
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1892,7 +1955,7 @@ class WebTest(TestCase):
         mock_get.return_value = requests_response('"unused"', status=410,
                                                   url='http://final/delete')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -1926,7 +1989,7 @@ class WebTest(TestCase):
         self.user.copies = [Target(protocol='efake', uri='efake:user')]
         self.user.put()
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/',
             'target': 'https://fed.brid.gy/',
         })
@@ -1942,7 +2005,7 @@ class WebTest(TestCase):
         mock_post.return_value = requests_response(
             'abc xyz', status=405, url='https://mas.to/inbox')
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/follow',
             'target': 'https://fed.brid.gy/',
         })
@@ -1976,7 +2039,7 @@ class WebTest(TestCase):
         repost_resp = requests_response(repost_html, url='https://user.com/repost')
         mock_get.side_effect = [repost_resp]
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/repost',
             'target': 'https://fed.brid.gy/',
         })
@@ -1999,7 +2062,7 @@ class WebTest(TestCase):
         mf2['properties']['name'] = 'original'
         self.store_object(id='https://user.com/', mf2=mf2)
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/',
             'target': 'https://fed.brid.gy/',
         })
@@ -2053,7 +2116,8 @@ class WebTest(TestCase):
             'indexable': True,
         }
         self.assert_user(Web, 'user.com', obj_as2=expected_actor_as2,
-                         has_redirects=True, enabled_protocols=['activitypub'])
+                         has_redirects=True, last_webmention_in=NOW,
+                         enabled_protocols=['activitypub'])
 
         # homepage object
         actor = {
@@ -2084,7 +2148,7 @@ class WebTest(TestCase):
         Follower.get_or_create(to=self.user, from_=self.make_user(
             'http://d/dd', cls=ActivityPub, obj_as2={'inbox': 'https://inbox'}))
 
-        got = self.post('/queue/webmention', data={
+        got = self.post('/webmention', data={
             'source': 'https://user.com/',
             'target': 'https://fed.brid.gy/',
         })
@@ -2118,7 +2182,7 @@ class WebTest(TestCase):
         self.assert_ap_deliveries(mock_post, ('https://inbox',), update_as2)
 
         # updated Web user
-        self.assert_user(Web, 'user.com', has_redirects=True,
+        self.assert_user(Web, 'user.com', has_redirects=True, last_webmention_in=NOW,
                          enabled_protocols=['activitypub'], obj_as2={
             '@context': [
                 'https://www.w3.org/ns/activitystreams',
@@ -2984,7 +3048,7 @@ class WebTest(TestCase):
 </body></html>
 """, url='https://user.com/post', redirected_url='https://user.com/')
 
-        got = self.post('/queue/webmention', data={'source': 'https://user.com/post'})
+        got = self.post('/webmention', data={'source': 'https://user.com/post'})
         self.assertEqual(204, got.status_code)
         self.assert_entities_equal(orig, Object.get_by_id('https://user.com/'))
 

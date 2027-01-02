@@ -73,6 +73,7 @@ import app
 from atproto import ATProto
 import atproto_firehose
 import common
+import config
 import farcaster
 from farcaster import Farcaster
 import farcaster_hub
@@ -1321,7 +1322,7 @@ class IntegrationTests(TestCase):
         self.store_object(id='at://did:plc:alice/community.lexicon.calendar.event/123',
                           bsky=event)
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://bob.com/rsvp',
             'target': 'https://fed.brid.gy/',
         })
@@ -2729,7 +2730,7 @@ class IntegrationTests(TestCase):
 
         # delete with 410 response
         mock_get.return_value = requests_response('', status=410)
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/post',
             'target': 'https://fed.brid.gy/',
         })
@@ -4332,7 +4333,7 @@ class IntegrationTests(TestCase):
         """
         alice = self.make_web_user('alice.com', did='did:plc:alice')
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/post',
             'target': 'http://localhost/',
         })
@@ -4516,7 +4517,7 @@ class IntegrationTests(TestCase):
         alice = self.make_web_user('alice.com', did='did:plc:alice')
 
         for expected in ['app.bsky.feed.post', 'so.sprk.feed.post'], []:
-            resp = self.post('/queue/webmention', data={
+            resp = self.post('/webmention', data={
                 'source': 'https://alice.com/post',
                 'target': 'http://localhost/',
             })
@@ -4599,7 +4600,7 @@ class IntegrationTests(TestCase):
         }, privkey=alice.nsec())
         FakeConnection.to_receive = [['OK', expected_event['id'], True, '']]
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/post',
             'target': 'http://localhost/',
         })
@@ -4777,10 +4778,9 @@ class IntegrationTests(TestCase):
 
         mock_post.return_value = requests_response('')
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://bsky.brid.gy/internal/snarfed.org/post',
-            'internal': 'true',
-        })
+        }, headers={'Authorization': config.SECRET_KEY})
         self.assertEqual(202, resp.status_code)
 
         self.assert_ap_deliveries(mock_post, ['https://inst/alice/inbox'],
@@ -5298,7 +5298,7 @@ class IntegrationTests(TestCase):
 </html>
 """)
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/reply',
             'target': 'https://fed.brid.gy/',
         })
@@ -6353,7 +6353,7 @@ cast_add_body { text: "Hello from ActivityPub!" }
 
         Follower.get_or_create(to=alice, from_=bob)
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/post',
             'target': 'http://localhost/',
         })
@@ -6630,7 +6630,7 @@ cast_add_body { text: "Hi from Bob" }
 </html>
 """)
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/reply',
             'target': 'http://localhost/',
         })
@@ -6686,7 +6686,7 @@ cast_add_body { text: "Hi from Bob" }
             requests_response('', status=410),
         ]
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/reply',
             'target': 'http://localhost/',
         })
@@ -6704,7 +6704,7 @@ cast_add_body {{
 """, fid=123)])
         reply_hash = self.mock_fc_stub.return_value.SubmitBulkMessages.call_args[0][0].messages[0].hash
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/reply',
             'target': 'http://localhost/',
         })
@@ -6912,7 +6912,7 @@ cast_add_body { text: "Hi from Bob" }
 </html>
 """)
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/repost',
             'target': 'http://localhost/',
         })
@@ -6968,7 +6968,7 @@ cast_add_body { text: "Hi from Bob" }
             }]}}),
         ]
 
-        resp = self.post('/queue/webmention', data={
+        resp = self.post('/webmention', data={
             'source': 'https://alice.com/like',
             'target': 'http://localhost/',
         })

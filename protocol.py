@@ -76,7 +76,7 @@ CREATE_MAX_AGE_EXEMPT_DOMAINS = (
 # WARNING: keep this below the receive queue's min_backoff_seconds in queue.yaml!
 MEMCACHE_LEASE_EXPIRATION = timedelta(seconds=25)
 MEMCACHE_DOWN_TASK_DELAY = timedelta(minutes=5)
-# WARNING: keep this in sync with queue.yaml's receive and webmention task_retry_limit!
+# WARNING: keep this in sync with queue.yaml's receive task_retry_limit!
 TASK_RETRIES_RECEIVE = 4
 # https://docs.cloud.google.com/tasks/docs/creating-appengine-handlers#reading-headers
 TASK_RETRIES_HEADER = 'X-AppEngine-TaskRetryCount'
@@ -2961,12 +2961,6 @@ def receive_task():
         :attr:`models.Object.changed`. Defaults to ``None``.
       *: If ``obj_id`` is unset, all other parameters are properties for a new
         :class:`models.Object` to handle
-
-    TODO: migrate incoming webmentions to this. See how we did it for AP. The
-    difficulty is that parts of :meth:`protocol.Protocol.receive` depend on
-    setup in :func:`web.webmention`, eg :class:`models.Object` with ``new`` and
-    ``changed``, HTTP request details, etc. See stash for attempt at this for
-    :class:`web.Web`.
     """
     form = request.form.to_dict()
 

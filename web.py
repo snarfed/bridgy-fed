@@ -31,7 +31,7 @@ from webutil.util import domain_from_link, json_dumps, json_loads
 from webutil import webmention
 from requests import HTTPError, RequestException
 from requests.auth import HTTPBasicAuth
-from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound
+from werkzeug.exceptions import BadGateway, HTTPException, NotFound
 
 import common
 from common import (
@@ -930,8 +930,17 @@ def enable_web_site():
 
 
 @app.post('/webmention')
+@disable_if_read_only
 def webmention_external():
-    """Handles inbound webmentions, enqueues tasks to process."""
+    """Handles inbound webmentions.
+
+    Fetches the source page, stores it as an :class:`Object`, and enqueues a
+    ``receive`` task to process it.
+
+    Params:
+      ``source`` (str): URL
+      ``force``: optional, passed through to the ``receive`` task
+    """
     common.log_request()
 
     source = flask_util.get_required_param('source').strip()
@@ -944,19 +953,70 @@ def webmention_external():
     if not domain:
         error(f'Bad source URL {source}')
 
+    # only we can send webmentions for source URLs on our own domains
+    internal = request.headers.get('Authorization') == app.config['SECRET_KEY']
+    if domain in DOMAINS and not internal:
+        error(f'URL not supported: {source}')
+
     user = Web.get_by_id(domain)
     if not user:
         error(f'No user found for domain {domain}')
+    logger.info(f'User: {user.key.id()}')
 
-    if not appengine_info.READ_ONLY:
-        user.update(last_webmention_in=util.now())
+    user.update(last_webmention_in=util.now())
 
-    form = request.form.to_dict()
-    form.pop('internal', None)  # don't let external clients set internal
-    if request.headers.get('Authorization') == app.config['SECRET_KEY']:
-        form['internal'] = 'true'
+    task_params = {
+        'authed_as': user.key.id(),
+        'force': request.form.get('force'),
+        'received_at': util.now().isoformat(),
+    }
 
-    return create_task('webmention', **form)
+    # fetch source page
+    try:
+        obj = Web.load(source, internal=internal, remote=True,  # ...to force fetch
+                       check_backlink=not appengine_info.LOCAL_SERVER)
+    except RequestException as e:
+        code, body = util.interpret_http_exception(e)
+        if code not in ('410', '404') or user.is_web_url(source):
+            error(f'{e} ; {e.response.text if e.response else ""}', status=502)
+
+        id = f'{source}#bridgy-fed-delete-{util.now().isoformat()}'
+        delete = Object(id=id, source_protocol='web', our_as1={
+            'id': id,
+            'objectType': 'activity',
+            'verb': 'delete',
+            'actor': user.web_url(),
+            'object': source,
+        })
+        return create_task('receive', **delete.to_request(), **task_params)
+
+    if not obj or not obj.mf2:
+        error(f"Couldn't load {source} as microformats2 HTML")
+
+    if 'h-entry' in obj.mf2.get('type', []):
+        authors = obj.mf2['properties'].setdefault('author', [])
+        author_urls = microformats2.get_string_urls(authors)
+        if not author_urls:
+            authors.append(user.web_url())
+            obj.put()
+        elif not user.is_web_url(author_urls[0]):
+            logger.info(f'Overriding author {author_urls[0]} with {user.web_url()}')
+            if isinstance(authors[0], dict):
+                authors[0]['properties']['url'] = [user.web_url()]
+            else:
+                authors[0] = user.web_url()
+            if obj.our_as1:
+                field = ('actor' if obj.our_as1.get('objectType') == 'activity'
+                         else 'author')
+                obj.our_as1[field] = user.web_url()
+            obj.put()
+
+    # don't pass new. we might have fetched this object before for a link preview, or
+    # something else, so if it already exists, that doesn't guarantee that we've run
+    # receive on it
+    # https://github.com/snarfed/bridgy-fed/issues/1835
+    return create_task('receive', obj_id=obj.key.id(), changed=obj.changed or None,
+                       **task_params)
 
 
 def poll_feed(user, feed_url, rel_type):
@@ -1168,83 +1228,6 @@ def poll_feed_task():
     create_task(queue='poll-feed', delay=delay, domain=user.key.id(),
                 last_polled=user.last_polled_feed.isoformat())
     return 'OK', status
-
-
-@cloud_tasks_only(log=None)
-def webmention_task():
-    """Handles inbound webmention task.
-
-    Params:
-      ``source`` (str): URL
-      ``internal`` (bool): whether this webmention came from us, in which case we
-        allow source URLs on brid.gy subdomains
-    """
-    common.log_request()
-
-    # load user
-    source = flask_util.get_required_param('source').strip()
-    domain = domain_from_link(source, minimize=False)
-    logger.info(f'webmention from {domain}')
-
-    internal = flask_util.bool_param('internal')
-    if domain in DOMAINS and not internal:
-        error(f'URL not supported: {source}')
-
-    user = Web.get_by_id(domain)
-    if not user:
-        error(f'No user found for domain {domain}', status=304)
-    logger.info(f'User: {user.key.id()}')
-
-    # fetch source page
-    try:
-        obj = Web.load(source, internal=internal, remote=True,  # ...to force fetch
-                       check_backlink=not appengine_info.LOCAL_SERVER)
-    except BadRequest as e:
-        error(str(e.description), status=304)
-    except RequestException as e:
-        code, body = util.interpret_http_exception(e)
-        if code not in ('410', '404') or user.is_web_url(source):
-            error(f'{e} ; {e.response.text if e.response else ""}', status=502)
-
-        id = f'{source}#bridgy-fed-delete-{util.now().isoformat()}'
-        obj = Object(id=id, source_protocol='web', our_as1={
-            'id': id,
-            'objectType': 'activity',
-            'verb': 'delete',
-            'actor': user.web_url(),
-            'object': source,
-        })
-
-    if not obj or (not obj.mf2 and obj.type != 'delete'):
-        error(f"Couldn't load {source} as microformats2 HTML", status=304)
-    elif obj.mf2 and 'h-entry' in obj.mf2.get('type', []):
-        authors = obj.mf2['properties'].setdefault('author', [])
-        author_urls = microformats2.get_string_urls(authors)
-        if not author_urls:
-            authors.append(user.web_url())
-        elif not user.is_web_url(author_urls[0]):
-            logger.info(f'Overriding author {author_urls[0]} with {user.web_url()}')
-            if isinstance(authors[0], dict):
-                authors[0]['properties']['url'] = [user.web_url()]
-            else:
-                authors[0] = user.web_url()
-            if obj.our_as1:
-                field = ('actor' if obj.our_as1.get('objectType') == 'activity'
-                         else 'author')
-                obj.our_as1[field] = user.web_url()
-            # Web.receive checks the stored object's owner
-            obj.put()
-
-    # always default to handling web objects. we might have fetched them before for a
-    # link preview, or something else, so if the Object already exists, that doesn't
-    # guarantee that we've run receive on it
-    # https://github.com/snarfed/bridgy-fed/issues/1835
-    obj.new = True
-    try:
-        return Web.receive(obj, authed_as=user.key.id(), internal=internal)
-    except ValueError as e:
-        logger.warning(e, exc_info=True)
-        error(e, status=304)
 
 
 def webmention_endpoint_cache_key(url):
