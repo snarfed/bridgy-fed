@@ -4094,6 +4094,7 @@ cast_add_body { text: "hi" }
             'attachments': [{
                 'objectType': 'note',
                 'id': 'fake:quoted',
+                'url': 'http://quoted.example/',
                 'author': 'fake:bob',
             }, {
                 'objectType': 'link',

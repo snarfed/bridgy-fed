@@ -44,7 +44,7 @@ HTML = """\
 <meta http-equiv="refresh" content="0;url=https://fake.com/123456"></head>
 <body class="">
 <article class="h-entry">
-  <span class="p-uid">tag:fake.com:123456</span>
+  <data class="p-uid" value="tag:fake.com:123456"></data>
   <a class="u-url" href="https://fake.com/123456"><time class="dt-published" datetime="2012-12-05T00:58:26+00:00">2012-12-05T00:58:26+00:00</time></a>
   <div class="e-content p-name">
   A ☕ reply
@@ -54,7 +54,7 @@ HTML = """\
 </body>
 </html>
 """
-HTML_NO_ID = HTML.replace('<span class="p-uid">tag:fake.com:123456</span>', '')
+HTML_NO_ID = HTML.replace('<data class="p-uid" value="tag:fake.com:123456"></data>', '')
 AUTHOR_HTML = """\
 <!DOCTYPE html>
 <html>
@@ -62,7 +62,7 @@ AUTHOR_HTML = """\
 <meta http-equiv="refresh" content="0;url=https://fake.com/123456"></head>
 <body class="">
 <article class="h-entry">
-  <span class="p-uid">tag:fake.com:123456</span>
+  <data class="p-uid" value="tag:fake.com:123456"></data>
   <a class="u-url" href="https://fake.com/123456"><time class="dt-published" datetime="2012-12-05T00:58:26+00:00">2012-12-05T00:58:26+00:00</time></a>
   <span class="p-author h-card">
     <data class="p-uid" value="tag:fake.com:444"></data>
@@ -414,8 +414,8 @@ class ConvertTest(testutil.TestCase):
         self.assertEqual(CONTENT_TYPE_HTML, resp.content_type)
 
         expected = HTML.replace(
-            '<span class="p-uid">tag:fake.com:123456</span>',
-            '<span class="p-uid">https://ap.brid.gy/convert/web/https://user.com/bar?baz=baj&amp;biff</span>')
+            '<data class="p-uid" value="tag:fake.com:123456"></data>',
+            '<data class="p-uid" value="https://ap.brid.gy/convert/web/https://user.com/bar?baz=baj&amp;biff"></data>')
         self.assert_multiline_equals(expected, resp.get_data(as_text=True),
                                      ignore_blanks=True)
 

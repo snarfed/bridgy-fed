@@ -3137,7 +3137,7 @@ def hydrate(obj, depth=HYDRATE_MAX_DEPTH):
     """
     def should_hydrate(val):
         return isinstance(val, str) or (
-            isinstance(val, dict) and val.keys() <= {'id', 'objectType', 'author'})
+            isinstance(val, dict) and val.keys() <= {'id', 'objectType', 'author', 'url'})
 
     @ndb.tasklet
     def hydrate_field(parent, key):

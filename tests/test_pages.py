@@ -1030,9 +1030,18 @@ class PagesTest(TestCase):
         self.assert_multiline_in("""\
 quoting
 <blockquote>
-<a class="p-name u-url" href="http://bob.example/">Bob</a>: original
+<article class="u-quotation-of h-cite">
+<data class="p-uid" value="fake:quoted"></data>
+<span class="p-author h-card">
+<data class="p-uid" value="fake:profile:bob"></data>
+<a class="p-name u-url" href="http://bob.example/">Bob</a>
+</span>
+<div class="e-content p-name">
+original
+</div>
+</article>
 </blockquote>
-""", got.text)
+""", got.text, ignore_blanks=True)
 
     def test_feed_rss_empty(self):
         got = self.client.get('/web/user.com/feed?format=rss')
@@ -2129,7 +2138,7 @@ quoting
         self.assertEqual(200, resp.status_code)
         self.assert_multiline_in("""\
 <article class="h-entry">
-<span class="p-uid">fake:post</span>
+<data class="p-uid" value="fake:post"></data>
 <div class="e-content p-name">
 hi there
 </div>
@@ -2188,7 +2197,7 @@ hi there
         self.assertEqual(['fake:quoted', 'fake:profile:bob'], Fake.fetched)
         self.assert_multiline_in("""\
 <article class="u-quotation-of h-cite">
-<span class="p-uid">fake:quoted</span>
+<data class="p-uid" value="fake:quoted"></data>
 <span class="p-author h-card">
 <data class="p-uid" value="fake:profile:bob"></data>
 <a class="p-name u-url" href="https://bob.com/">Bob</a>

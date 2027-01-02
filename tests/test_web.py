@@ -4617,7 +4617,7 @@ class WebUtilTest(TestCase):
 <head><meta charset="utf-8"></head>
 <body class="">
 <article class="h-entry">
-<span class="p-uid">https://fa.brid.gy/convert/web/fake:post</span>
+<data class="p-uid" value="https://fa.brid.gy/convert/web/fake:post"></data>
 <div class="e-content p-name">
 hello
 </div>
@@ -4644,7 +4644,7 @@ hello
 
         self.assert_multiline_in("""\
 <article class="h-entry">
-<span class="p-uid">https://fa.brid.gy/convert/web/fake:reply</span>
+<data class="p-uid" value="https://fa.brid.gy/convert/web/fake:reply"></data>
 <span class="p-author h-card">
   <data class="p-uid" value="https://fa.brid.gy/web/fake:alice"></data>
   <span class="p-name">Ms. Alice</span>
@@ -4690,7 +4690,7 @@ hello
         })
         self.assert_multiline_in("""\
 <article class="h-entry">
-<span class="p-uid">https://fa.brid.gy/convert/web/fake:mention</span>
+<data class="p-uid" value="https://fa.brid.gy/convert/web/fake:mention"></data>
 <div class="e-content p-name">
 <a class="u-mention" aria-hidden="true" href="https://user.com/"></a>
 </div>
