@@ -80,6 +80,9 @@ MEMCACHE_DOWN_TASK_DELAY = timedelta(minutes=5)
 TASK_RETRIES_RECEIVE = 4
 # https://docs.cloud.google.com/tasks/docs/creating-appengine-handlers#reading-headers
 TASK_RETRIES_HEADER = 'X-AppEngine-TaskRetryCount'
+# how long to wait for a reply, repost, edit, etc's original object to be bridged.
+# should be longer than the receive queue's retries take in total, currently ~6.5m
+ORIGINAL_BRIDGING_MAX_AGE = timedelta(minutes=10)
 
 # require a follow for users on these domains before we deliver anything from
 # them other than their profile
@@ -2335,10 +2338,12 @@ class Protocol:
                         if (last_retry := int(retries) >= TASK_RETRIES_RECEIVE):
                             logger.info(f'last retry! skipping {proto.LABEL} and continuing')
 
+                    cutoff = util.as_utc(util.now() - ORIGINAL_BRIDGING_MAX_AGE)
+                    is_recent = any(orig and orig.created and orig.created > cutoff
+                                    for orig in original_objs.values())
                     if (proto.LABEL not in from_user.DEFAULT_ENABLED_PROTOCOLS
-                            and origs_could_bridge and not last_retry):
+                            and origs_could_bridge and is_recent and not last_retry):
                         # retry later; original obj may still be bridging
-                        # TODO: limit to brief window, eg no older than 2h? 1d?
                         error(msg, status=304)
 
                     logger.info(msg)

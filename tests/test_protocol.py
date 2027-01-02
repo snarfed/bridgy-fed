@@ -2849,11 +2849,13 @@ class ProtocolReceiveTest(TestCase):
         self.bob.put()
 
         # original post isn't bridged to efake yet
-        self.store_object(id='other:post', source_protocol='other', our_as1={
-            'id': 'other:post',
-            'objectType': 'note',
-            'author': 'other:alice',
-        })
+        self.store_object(id='other:post', source_protocol='other',
+                          created=NOW.replace(tzinfo=None) - timedelta(minutes=9),
+                          our_as1={
+                              'id': 'other:post',
+                              'objectType': 'note',
+                              'author': 'other:alice',
+                          })
 
         # we might be in the middle of bridging the original post. so, make sure we
         # return an error code that Cloud Tasks considers a failure, so that the task
@@ -3126,6 +3128,39 @@ class ProtocolReceiveTest(TestCase):
             'objectType': 'activity',
             'verb': 'share',
         })], OtherFake.sent)
+
+    def test_repost_of_old_not_bridged_post_skips_unbridged_protocol(self):
+        self.user.enabled_protocols = ['other', 'efake']
+        self.user.put()
+
+        self.alice.enabled_protocols = ['efake']
+        self.alice.put()
+
+        self.store_object(id='other:post', source_protocol='other',
+                          created=NOW.replace(tzinfo=None) - timedelta(minutes=11),
+                          our_as1={
+                              'id': 'other:post',
+                              'objectType': 'note',
+                              'author': 'other:alice',
+                          })
+
+        _, code = Fake.receive_as1({
+            'id': 'fake:repost',
+            'objectType': 'activity',
+            'verb': 'share',
+            'actor': 'fake:user',
+            'object': 'other:post',
+        })
+
+        self.assertEqual(202, code)
+        self.assertEqual([('other:post:target', {
+            'actor': 'fake:user',
+            'id': 'fake:repost',
+            'object': 'other:post',
+            'objectType': 'activity',
+            'verb': 'share',
+        })], OtherFake.sent)
+        self.assertEqual([], ExplicitFake.sent)
 
     def test_repost_of_not_bridged_user_skips_enabled_protocol_with_followers(self):
         self.alice.enabled_protocols = ['efake']
